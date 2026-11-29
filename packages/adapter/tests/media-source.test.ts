@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolvePreferredMediaSource } from '@/core/adapter/media-source'
 import type { AdapterQQBot } from '@/core/adapter/base'
+import type { ImageUploadChannel } from '@/types/config'
 
 const mocks = vi.hoisted(() => ({
   hasHandler: false,
@@ -23,11 +24,22 @@ vi.mock('@/utils/common', () => ({
   getImageSize: vi.fn().mockResolvedValue({ width: 1, height: 1 }),
 }))
 
-const createContext = (upload: ReturnType<typeof vi.fn>, logger = vi.fn()): AdapterQQBot =>
+const createContext = (
+  upload: ReturnType<typeof vi.fn>,
+  logger = vi.fn(),
+  options?: {
+    imageUploadOrder?: ImageUploadChannel[]
+    uploadForUrl?: ReturnType<typeof vi.fn>
+  }
+): AdapterQQBot =>
   ({
     selfId: 'bot-1',
     logger,
-    super: { mediaImages: { upload } },
+    cfg: options?.imageUploadOrder ? { imageUploadOrder: options.imageUploadOrder } : undefined,
+    super: {
+      mediaImages: { upload },
+      ...(options?.uploadForUrl ? { media: { uploadForUrl: options.uploadForUrl } } : {}),
+    },
   }) as unknown as AdapterQQBot
 
 beforeEach(() => {
@@ -63,7 +75,7 @@ describe('resolvePreferredMediaSource', () => {
     expect(logger).toHaveBeenCalledWith('debug', expect.stringContaining('素材管理上传成功'))
   })
 
-  it('keeps the user fileToUrl handler ahead of material management', async () => {
+  it('keeps the user fileToUrl handler ahead of material management by default', async () => {
     mocks.hasHandler = true
     mocks.fileToUrl.mockResolvedValue({ url: 'https://user.example/image', width: 2, height: 3 })
     const upload = vi.fn()
@@ -137,5 +149,96 @@ describe('resolvePreferredMediaSource', () => {
       source: 'base64://iVBORw0KGgo=',
       via: 'fallback',
     })
+  })
+
+  it('prioritizes qqbot-media ahead of user fileToUrl when configured first', async () => {
+    mocks.hasHandler = true
+    mocks.fileToUrl.mockResolvedValue({ url: 'https://user.example/image', width: 2, height: 3 })
+    const upload = vi.fn().mockResolvedValue({
+      image_id: 'image-1',
+      url: 'qqbot-media://image/v1/priority',
+      ttl: 7776000,
+    })
+
+    await expect(
+      resolvePreferredMediaSource(
+        createContext(upload, vi.fn(), {
+          imageUploadOrder: ['qqbot-media', 'external', 'builtin', 'fallback'],
+        }),
+        'image',
+        'base64://iVBORw0KGgo=',
+        undefined,
+        { scene: 'group', peer: 'group-1' },
+        'markdown'
+      )
+    ).resolves.toEqual({
+      source: 'qqbot-media://image/v1/priority',
+      via: 'qqbot-media',
+      size: { width: 1, height: 1 },
+    })
+
+    expect(upload).toHaveBeenCalledTimes(1)
+    expect(mocks.fileToUrl).not.toHaveBeenCalled()
+  })
+
+  it('uses built-in chunk upload directly when builtin is ranked before external', async () => {
+    mocks.hasHandler = true
+    mocks.fileToUrl.mockResolvedValue({ url: 'https://user.example/image', width: 8, height: 9 })
+    const upload = vi.fn()
+    const uploadForUrl = vi.fn().mockResolvedValue({
+      url: 'https://qq-chunk.example/temp.png',
+      response: { ttl: 3600 },
+    })
+
+    await expect(
+      resolvePreferredMediaSource(
+        createContext(upload, vi.fn(), {
+          imageUploadOrder: ['builtin', 'external', 'qqbot-media', 'fallback'],
+          uploadForUrl,
+        }),
+        'image',
+        'base64://iVBORw0KGgo=',
+        undefined,
+        { scene: 'group', peer: 'group-1' },
+        'markdown'
+      )
+    ).resolves.toEqual({
+      source: 'https://qq-chunk.example/temp.png',
+      via: 'file-to-url',
+      size: { width: 1, height: 1 },
+    })
+
+    expect(uploadForUrl).toHaveBeenCalledTimes(1)
+    expect(mocks.fileToUrl).not.toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
+  })
+
+  it('stops at fallback immediately when fallback is placed before other channels', async () => {
+    mocks.hasHandler = true
+    mocks.fileToUrl.mockResolvedValue({ url: 'https://user.example/image', width: 2, height: 3 })
+    const upload = vi.fn().mockResolvedValue({
+      image_id: 'image-1',
+      url: 'qqbot-media://image/v1/token',
+      ttl: 7776000,
+    })
+
+    await expect(
+      resolvePreferredMediaSource(
+        createContext(upload, vi.fn(), {
+          imageUploadOrder: ['fallback', 'external', 'qqbot-media', 'builtin'],
+        }),
+        'image',
+        'base64://iVBORw0KGgo=',
+        undefined,
+        { scene: 'group', peer: 'group-1' },
+        'markdown'
+      )
+    ).resolves.toEqual({
+      source: 'base64://iVBORw0KGgo=',
+      via: 'fallback',
+    })
+
+    expect(mocks.fileToUrl).not.toHaveBeenCalled()
+    expect(upload).not.toHaveBeenCalled()
   })
 })

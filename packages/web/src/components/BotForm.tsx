@@ -4,6 +4,7 @@ import { useId, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BotFormHeader } from '@/components/BotFormHeader'
 import { EventTypePicker } from '@/components/EventTypePicker'
+import { ImageUploadOrderField } from '@/components/ImageUploadOrderField'
 import { MessageCacheFields } from '@/components/MessageCacheFields'
 import { RegexEditor } from '@/components/RegexEditor'
 import { SaveStatus } from '@/components/SaveStatus'
@@ -186,6 +187,15 @@ export const BotForm = ({ bot, onSaved }: BotFormProps) => {
                   </Select.Popover>
                 </Select>
               </div>
+            </SectionCard>
+
+            <SectionCard title='图片上传优先级'>
+              <ImageUploadOrderField
+                key={bot.appId}
+                value={draft.imageUploadOrder}
+                onChange={(imageUploadOrder) => patch({ imageUploadOrder })}
+                disabled={saving}
+              />
             </SectionCard>
 
             <SectionCard title='消息缓存' description='把消息写入本地数据库，支持引用、撤回与 bot.getMsg。'>

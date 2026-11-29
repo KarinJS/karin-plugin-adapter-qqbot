@@ -8,6 +8,24 @@
 export type MessageCacheLevel = 'minimal' | 'standard' | 'full'
 
 /**
+ * 图片上传获取 URL 的可排序渠道（对应渠道 2 / 3 / 4 / 5，渠道 1 为公网直连原样使用）。
+ *
+ * - external: 渠道 2，用户自定义的 fileToUrl 图床处理器；
+ * - qqbot-media: 渠道 3，QQ 官方素材管理接口（产出 qqbot-media://）；
+ * - builtin: 渠道 4，适配器内置的 QQ 分片上传临时图床；
+ * - fallback: 渠道 5，QQ 富媒体上传兜底（独立富媒体消息发送）。
+ */
+export type ImageUploadChannel = 'external' | 'qqbot-media' | 'builtin' | 'fallback'
+
+/** 默认图片上传渠道优先级：2 -> 3 -> 4 -> 5。 */
+export const DEFAULT_IMAGE_UPLOAD_ORDER: readonly ImageUploadChannel[] = [
+  'external',
+  'qqbot-media',
+  'builtin',
+  'fallback',
+]
+
+/**
  * 单个 QQBot 配置
  */
 export interface QQBotConfig {
@@ -21,6 +39,8 @@ export interface QQBotConfig {
   guildEnable: boolean
   /** 频道场景模式 0 公域 / 1 私域 */
   guildMode: 0 | 1
+  /** 图片上传获取 URL 的渠道优先级顺序（渠道 2 / 3 / 4 / 5） */
+  imageUploadOrder: ImageUploadChannel[]
   /** 收到消息后对文本进行表达式处理 */
   regex: { reg: string | RegExp; rep: string }[]
   /** 消息缓存配置 */

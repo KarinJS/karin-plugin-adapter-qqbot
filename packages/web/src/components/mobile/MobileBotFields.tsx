@@ -1,6 +1,7 @@
 import { Alert, Description, FieldError, Input, Label, ListBox, Select, Switch, TextField } from '@heroui/react'
 import { Trash2 } from 'lucide-react'
 import type { FormEvent } from 'react'
+import { ImageUploadOrderField } from '@/components/ImageUploadOrderField'
 import { MessageCacheFields } from '@/components/MessageCacheFields'
 import { RegexEditor } from '@/components/RegexEditor'
 import { SecretField } from '@/components/SecretField'
@@ -150,6 +151,15 @@ export const MobileBotFields = ({ formId, controller, onSaved, onRemove, removin
             </Select.Popover>
           </Select>
         </MobileRow>
+      </MobileGroup>
+
+      <MobileGroup title='图片上传优先级' contentClassName='p-4'>
+        <ImageUploadOrderField
+          key={draft.appId}
+          value={draft.imageUploadOrder}
+          onChange={(imageUploadOrder) => patch({ imageUploadOrder })}
+          disabled={saving}
+        />
       </MobileGroup>
 
       <MobileGroup title='消息缓存' contentClassName='p-4'>

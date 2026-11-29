@@ -308,3 +308,15 @@
     animation: none;
   }
 }
+
+@keyframes channel-chip-jiggle {
+  0% {
+    transform: rotate(-1.9deg) translate3d(0, -0.5px, 0);
+  }
+  50% {
+    transform: rotate(1.9deg) translate3d(0, 0.5px, 0);
+  }
+  100% {
+    transform: rotate(-1.9deg) translate3d(0, -0.5px, 0);
+  }
+}

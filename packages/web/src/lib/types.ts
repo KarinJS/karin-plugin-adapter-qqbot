@@ -1,11 +1,35 @@
 export type MessageCacheLevel = 'minimal' | 'standard' | 'full'
 
+export type ImageUploadChannel = 'external' | 'qqbot-media' | 'builtin' | 'fallback'
+
+export const DEFAULT_IMAGE_UPLOAD_ORDER: readonly ImageUploadChannel[] = [
+  'external',
+  'qqbot-media',
+  'builtin',
+  'fallback',
+]
+
+export const normalizeImageUploadOrder = (input?: readonly ImageUploadChannel[] | null): ImageUploadChannel[] => {
+  const valid = new Set<ImageUploadChannel>(DEFAULT_IMAGE_UPLOAD_ORDER)
+  const result: ImageUploadChannel[] = []
+  if (Array.isArray(input)) {
+    for (const item of input) {
+      if (valid.has(item) && !result.includes(item)) result.push(item)
+    }
+  }
+  for (const item of DEFAULT_IMAGE_UPLOAD_ORDER) {
+    if (!result.includes(item)) result.push(item)
+  }
+  return result
+}
+
 export interface BotConfig {
   appId: string
   secret: string
   qqEnable: boolean
   guildEnable: boolean
   guildMode: 0 | 1
+  imageUploadOrder: ImageUploadChannel[]
   regex: { reg: string; rep: string }[]
   messageCache: {
     enable: boolean

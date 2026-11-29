@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import { watch, karinPathBase, requireFileSync, logger } from 'node-karin'
 import { pluginDirName } from '@/utils/plugin'
-import type { Config, MessageCacheLevel, QQBotConfig } from '@/types/config'
+import { DEFAULT_IMAGE_UPLOAD_ORDER, type Config, type ImageUploadChannel, type MessageCacheLevel, type QQBotConfig } from '@/types/config'
 
 export { pkg, pluginDirName } from '@/utils/plugin'
 
@@ -191,11 +191,12 @@ export const formatConfig = (user: Config): Config => {
   const def = getDefaultConfig()[0]
   return user.map((item) => {
     /** markdown 是历史字段，解构出来即丢弃，见 {@link LegacyQQBotConfig}。 */
-    const { markdown: _markdown, messageCache, event, ...rest } = item as LegacyQQBotConfig
+    const { markdown: _markdown, imageUploadOrder, messageCache, event, ...rest } = item as LegacyQQBotConfig
 
     return {
       ...def,
       ...rest,
+      imageUploadOrder: normalizeImageUploadOrder(imageUploadOrder),
       messageCache: normalizeMessageCache(def.messageCache, messageCache),
       event: { ...def.event, ...event },
     }
@@ -203,6 +204,26 @@ export const formatConfig = (user: Config): Config => {
 }
 
 const MESSAGE_CACHE_LEVELS: MessageCacheLevel[] = ['minimal', 'standard', 'full']
+const IMAGE_UPLOAD_CHANNELS = new Set<ImageUploadChannel>(DEFAULT_IMAGE_UPLOAD_ORDER)
+
+/**
+ * 规范化图片上传渠道顺序：保留合法顺序并去重，缺失项按默认顺序补齐。
+ */
+export const normalizeImageUploadOrder = (input?: unknown): ImageUploadChannel[] => {
+  const result: ImageUploadChannel[] = []
+  if (Array.isArray(input)) {
+    for (const item of input) {
+      if (typeof item === 'string' && IMAGE_UPLOAD_CHANNELS.has(item as ImageUploadChannel)) {
+        const channel = item as ImageUploadChannel
+        if (!result.includes(channel)) result.push(channel)
+      }
+    }
+  }
+  for (const channel of DEFAULT_IMAGE_UPLOAD_ORDER) {
+    if (!result.includes(channel)) result.push(channel)
+  }
+  return result
+}
 
 /**
  * 规范化消息缓存配置，非法枚举与越界数值回落默认值。
@@ -250,6 +271,7 @@ export const getDefaultConfig = (): Config => [
     qqEnable: true,
     guildEnable: true,
     guildMode: 0,
+    imageUploadOrder: [...DEFAULT_IMAGE_UPLOAD_ORDER],
     regex: [{ reg: '^/', rep: '#' }],
     messageCache: { enable: false, self: false, level: 'standard', ttlHours: 24, maxRows: 200_000 },
     event: { type: 2 },

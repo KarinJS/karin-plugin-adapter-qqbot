@@ -300,7 +300,7 @@ export const MobilePager = ({ items, activeKey, onChange, disabled }: MobilePage
       if (event.pointerType === 'mouse' && event.button !== 0) return
 
       const target = event.target as HTMLElement | null
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [data-drag-badge]')) return
 
       cancelTrackX()
       dragWidth = 0
@@ -395,7 +395,7 @@ export const MobilePager = ({ items, activeKey, onChange, disabled }: MobilePage
       }
 
       const target = event.target as HTMLElement | null
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [data-drag-badge]')) return
 
       const touch = event.touches[0]
       if (!touch) return

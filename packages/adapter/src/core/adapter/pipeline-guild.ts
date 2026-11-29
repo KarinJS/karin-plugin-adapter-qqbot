@@ -1,6 +1,6 @@
 import FormData from 'form-data'
 import path from 'node:path'
-import { karinToQQBot, fileToUrl, common } from 'node-karin'
+import { karinToQQBot, common } from 'node-karin'
 import {
   collectCommandEnterButtons,
   formatCommandEnterButtonNames,
@@ -9,7 +9,8 @@ import {
 } from './button-enter'
 import { groupElements } from './grouping'
 import { canSendGuildMarkdown, disableGuildMarkdown, isGuildMarkdownForbiddenError } from './guild-markdown'
-import { imagesToMarkdown, splitMarkdownImages, markdownPartToLine } from './text-to-md'
+import { resolvePreferredMediaSource } from './media-source'
+import { buildMarkdownImageLine, imagesToMarkdown, splitMarkdownImages } from './text-to-md'
 import type { FileToUrlExtra } from './media-source'
 import { BUTTON_ONLY_MARKDOWN, KEYBOARD_MAX_BUTTONS_PER_ROW, KEYBOARD_MAX_ROWS } from '@/core/constants'
 import type { Contact, ElementTypes, SendMsgResults } from 'node-karin'
@@ -73,22 +74,20 @@ const sendGuildMarkdown = async (
    */
   const extra: FileToUrlExtra = { selfId: ctx.selfId, purpose: 'markdown' }
 
-  // guild 场景：把 imageUrls 和 imageFiles 一并塞进 markdown
-  const allImages = [...grouping.guildImageUrls]
-  /** 没有 fileToUrl 处理器接手的本地图片，降级为 file_image 单独发送。 */
+  // guild 场景：公网图片直接进 markdown，本地/base64 图片按当前机器人的图片上传渠道顺序解析
+  if (grouping.guildImageUrls.length) {
+    const mdImages = await imagesToMarkdown(grouping.guildImageUrls, extra)
+    lines.push(...mdImages)
+  }
+  /** 走到 fallback（或无可用 URL 渠道）的本地图片，改走 file_image 单独发送。 */
   const fallbackImages: string[] = []
   for (const file of grouping.guildImageFiles) {
-    const result = await fileToUrl('image', file, 'image.jpg', extra)
-    if (!result?.url) {
-      ctx.logger('debug', '[sendGuild] 没有 fileToUrl 处理器接手图片转 URL，改走 file_image 单独发送')
+    const resolved = await resolvePreferredMediaSource(ctx, 'image', file, 'image.jpg', undefined, 'markdown')
+    if (resolved.via === 'fallback') {
       fallbackImages.push(file)
       continue
     }
-    allImages.push(result.url)
-  }
-  if (allImages.length) {
-    const mdImages = await imagesToMarkdown(allImages, extra)
-    lines.push(...mdImages)
+    lines.push(await buildMarkdownImageLine(resolved.source, '', resolved.size))
   }
   for (const markdown of grouping.markdowns) {
     for (const part of splitMarkdownImages(markdown.markdown)) {
@@ -97,13 +96,13 @@ const sendGuildMarkdown = async (
         if (text) lines.push(text)
         continue
       }
-      try {
-        /** 保留开发者写下的 alt 与显式尺寸，只替换图片来源 */
-        lines.push(await markdownPartToLine(part, extra))
-      } catch {
-        ctx.logger('debug', '[sendGuild] markdown 内嵌图片转 URL 失败，改走 file_image 单独发送')
+      const resolved = await resolvePreferredMediaSource(ctx, 'image', part.source, 'image.jpg', undefined, 'markdown')
+      if (resolved.via === 'fallback') {
         fallbackImages.push(part.source)
+        continue
       }
+      /** 保留开发者写下的 alt 与显式尺寸，只替换图片来源 */
+      lines.push(await buildMarkdownImageLine(resolved.source, part.alt, resolved.size))
     }
   }
 

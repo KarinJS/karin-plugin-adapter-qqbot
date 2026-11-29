@@ -1,6 +1,7 @@
 import { fileToUrl, karin } from 'node-karin'
 import type { Contact, ElementTypes, SendMsgResults } from 'node-karin'
-import { DEFAULT_FILENAME } from '@/core/constants'
+import { DEFAULT_FILENAME, QQBOT_MEDIA_RE } from '@/core/constants'
+import { normalizeImageUploadOrder } from '@/utils/config'
 import type { AdapterQQBot } from './base'
 import type { FileToUrlExtra, UploadOrigin } from './media-source'
 
@@ -137,9 +138,30 @@ const prepareStaticElement = async (
   element: StaticElement,
   origin?: UploadOrigin
 ): Promise<PreparedElement> => {
-  if (element.file.startsWith('http')) {
+  if (element.file.startsWith('http') || QQBOT_MEDIA_RE.test(element.file)) {
     const cached = { ...element } as ElementTypes
     return { send: cached, cache: cached }
+  }
+
+  /**
+   * 图片只有当外部图床（external）排在首位时才提前换取 URL 并替换 send，
+   * 避免覆盖机器人在 imageUploadOrder 中把官方素材管理、内置图床或富媒体上传排在前面的选择。
+   */
+  if (element.type === 'image' && normalizeImageUploadOrder(ctx.cfg?.imageUploadOrder)[0] !== 'external') {
+    try {
+      const extra: FileToUrlExtra = { selfId: ctx.selfId, purpose: 'media', origin, allowBuiltinFileToUrl: false }
+      const res = await fileToUrl(element.type, element.file, element.name || DEFAULT_FILENAME[element.type], extra)
+      if (!res?.url) return { send: element, cache: null }
+      const cached = { ...element, file: res.url } as ElementTypes
+      if (cached.type === 'image') {
+        const { width, height } = res as { width?: number; height?: number }
+        cached.width = width
+        cached.height = height
+      }
+      return { send: element, cache: cached }
+    } catch {
+      return { send: element, cache: null }
+    }
   }
 
   try {

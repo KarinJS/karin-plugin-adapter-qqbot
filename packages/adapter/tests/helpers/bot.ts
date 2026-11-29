@@ -6,7 +6,7 @@ import { vi } from 'vitest'
 import type { AdapterQQBot } from '@/core/adapter/base'
 import type { AxiosInstance } from '@/core/api/http'
 import type { MessageStore } from '@/core/storage/message'
-import type { QQBotConfig } from '@/types/config'
+import { DEFAULT_IMAGE_UPLOAD_ORDER, type QQBotConfig } from '@/types/config'
 
 export interface RecordedRequest {
   method: string
@@ -64,6 +64,7 @@ export const createBot = async (
     qqEnable: true,
     guildEnable: true,
     guildMode: 0,
+    imageUploadOrder: [...DEFAULT_IMAGE_UPLOAD_ORDER],
     regex: [],
     messageCache: { enable: true, self: true, level: 'full', ttlHours: 24, maxRows: 1000 },
     event: { type: 2 },

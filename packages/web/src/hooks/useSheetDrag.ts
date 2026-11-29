@@ -61,6 +61,7 @@ const INTERACTIVE_SELECTOR = [
   '[contenteditable="true"]',
   '[data-slot="select-trigger"]',
   '[data-slot="switch"]',
+  '[data-drag-badge]',
 ].join(', ')
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -390,7 +391,7 @@ export const useSheetDrag = ({
       target instanceof Element && Boolean(target.closest(INTERACTIVE_SELECTOR))
 
     const isTextInput = (target: EventTarget | null) =>
-      target instanceof Element && Boolean(target.closest('textarea, [contenteditable="true"]'))
+      target instanceof Element && Boolean(target.closest('textarea, [contenteditable="true"], [data-drag-badge]'))
 
     /**
      * 抽屉被拖到 25% 以下时，压暗和外壳缩放不再停在打开时的状态，
