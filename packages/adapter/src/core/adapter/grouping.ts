@@ -1,5 +1,6 @@
 import type { ElementTypes, ButtonElement, KeyboardElement, MarkdownElement } from 'node-karin'
 import type { MessageCard } from '@/core/api/types'
+import { HTTP_URL_RE } from '@/core/constants'
 import { parseQQCard } from './message-card'
 
 /** 富媒体待发送项（视频/语音/文件） */
@@ -108,7 +109,7 @@ export const groupElements = <T extends 'qq' | 'guild'>(
       case 'image':
         if (isQQ) {
           g.qqImages.push(v.file)
-        } else if (v.file.startsWith('http')) {
+        } else if (HTTP_URL_RE.test(v.file)) {
           g.guildImageUrls.push(v.file)
         } else {
           g.guildImageFiles.push(v.file)

@@ -49,6 +49,20 @@ const initialize = async (response: unknown, appId: string) => {
 }
 
 describe('initialization with documented @me responses', () => {
+  it('applies a saved upload order to the registered bot when only that setting changes', async () => {
+    const { writeConfig } = await import('@/utils/config')
+    const appId = 'reload-image-order'
+    appIds.add(appId)
+    const fixture = await createFixture(() => ({ id: 'bot-user', username: '测试机器人' }), appId)
+    runtime.transport = fixture.bot.super.axios
+    const cfg = { ...fixture.bot.cfg, event: { type: 1 as const } }
+    await writeConfig([cfg])
+    await writeConfig([{ ...cfg, imageUploadOrder: ['fallback', 'external', 'builtin', 'qqbot-media'] }])
+    expect(runtime.register).toHaveBeenCalledTimes(2)
+    const bot: AdapterQQBot = runtime.register.mock.calls[1][1]
+    expect(bot.cfg.imageUploadOrder).toEqual(['fallback', 'external', 'builtin', 'qqbot-media'])
+  })
+
   it('initializes from the documented fields without requiring an undocumented share_url', async () => {
     const me = {
       id: 'bot-user',

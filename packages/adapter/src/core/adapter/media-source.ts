@@ -127,7 +127,7 @@ export const uploadWithBuiltinMedia = async (
 ): Promise<{ url: string; width?: number; height?: number }> => {
   const uploadSource = typeof file === 'string' ? file : `base64://${Buffer.from(file).toString('base64')}`
   const { url, response } = await bot.super.media.uploadForUrl(origin.scene, origin.peer, type, uploadSource, filename)
-  bot.logger('debug', `[内置图床] 已取得直链，有效期 ${response.ttl}s: ${url}`)
+  bot.logger('debug', `[内置图床] 已取得直链，有效期 ${response.ttl}s`)
   if (type !== 'image') return { url }
 
   /** Markdown 图片必须携带宽高，否则 QQ 客户端会使用极小的默认尺寸。 */
@@ -171,6 +171,9 @@ export const resolvePreferredMediaSource = async (
 ): Promise<PreferredMediaSource> => {
   const normalized = normalizeMediaSource(source)
   if (isHttpMediaSource(normalized) || QQBOT_MEDIA_RE.test(normalized)) {
+    if (type === 'image') {
+      ctx.logger('info', '[图片上传] 选择 public-url（已有可用图片地址，跳过渠道排序）')
+    }
     return { source: normalized, via: 'public-url' }
   }
 
@@ -214,7 +217,7 @@ export const resolvePreferredMediaSource = async (
     try {
       const size = await getImageSize(normalized).catch(() => undefined)
       const uploaded = await ctx.super.mediaImages.upload(normalized, filename)
-      ctx.logger('debug', `[sendQQ] 素材管理上传成功，ttl=${uploaded.ttl}s: ${uploaded.url}`)
+      ctx.logger('debug', `[sendQQ] 素材管理上传成功，ttl=${uploaded.ttl}s`)
       return { preferred: { source: uploaded.url, via: 'qqbot-media', size } }
     } catch (err) {
       ctx.logger('debug', `[sendQQ] ${type} 素材管理上传失败，继续尝试下一渠道:`, err)
@@ -263,35 +266,37 @@ export const resolvePreferredMediaSource = async (
   }
 
   const order = readBotImageUploadOrder(ctx)
+  const selectImageSource = (channel: ImageUploadChannel, resolved: PreferredMediaSource): PreferredMediaSource => {
+    ctx.logger('info', `[图片上传] 选择 ${channel}（配置顺序 ${order.join(' > ')}）`)
+    return resolved
+  }
   let lastError: unknown
 
   for (const channel of order) {
     switch (channel) {
       case 'external': {
         const stage = await tryFileToUrl(false)
-        if (stage.result) return toPreferred(stage.result)
+        if (stage.result) return selectImageSource(channel, toPreferred(stage.result))
         if (stage.error) lastError = stage.error
         break
       }
       case 'qqbot-media': {
         const stage = await tryQQBotMedia()
-        if (stage.preferred) return stage.preferred
+        if (stage.preferred) return selectImageSource(channel, stage.preferred)
         if (stage.error) lastError = stage.error
         break
       }
       case 'builtin': {
         const stage = await tryBuiltinImage()
-        if (stage.result) return toPreferred(stage.result)
+        if (stage.result) return selectImageSource(channel, toPreferred(stage.result))
         if (stage.error) lastError = stage.error
         break
       }
       case 'fallback': {
         if (lastError) {
           ctx.logger('warn', `[sendQQ] ${type} 转 URL 失败，改用 QQ 上传兜底:`, lastError)
-        } else {
-          ctx.logger('debug', `[sendQQ] 按渠道配置使用 QQ 富媒体上传发送 ${type}`)
         }
-        return { source: normalized, via: 'fallback' }
+        return selectImageSource(channel, { source: normalized, via: 'fallback' })
       }
     }
   }
@@ -301,5 +306,5 @@ export const resolvePreferredMediaSource = async (
   } else {
     ctx.logger('debug', `[sendQQ] 没有可用图片 URL 渠道接手，改用 QQ 上传兜底`)
   }
-  return { source: normalized, via: 'fallback' }
+  return selectImageSource('fallback', { source: normalized, via: 'fallback' })
 }

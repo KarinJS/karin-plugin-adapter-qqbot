@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolvePreferredMediaSource } from '@/core/adapter/media-source'
+import { prepareSelfMessageCache } from '@/core/adapter/self-message-cache'
 import type { AdapterQQBot } from '@/core/adapter/base'
 import type { ImageUploadChannel } from '@/types/config'
 
@@ -48,6 +49,18 @@ beforeEach(() => {
 })
 
 describe('resolvePreferredMediaSource', () => {
+  it('explains when a local image already has an external URL by the time it reaches the sender', async () => {
+    mocks.fileToUrl.mockResolvedValue({ url: 'https://user.example/image', width: 2, height: 3 })
+    const logger = vi.fn()
+    const ctx = createContext(vi.fn(), logger)
+    const { karin, segment } = await import('node-karin')
+    const prepared = await prepareSelfMessageCache(ctx, karin.contactGroup('group-openid'), [
+      segment.image('base64://iVBORw0KGgo='),
+    ])
+    expect(prepared.sendElements[0]).toMatchObject({ file: 'https://user.example/image' })
+    expect(logger).toHaveBeenCalledWith('info', expect.stringMatching(/\[图片上传\].*external.*缓存/))
+  })
+
   it('uses qqbot-media for a local markdown image when no fileToUrl handler exists', async () => {
     const upload = vi.fn().mockResolvedValue({
       image_id: 'image-1',
@@ -73,16 +86,21 @@ describe('resolvePreferredMediaSource', () => {
 
     expect(upload).toHaveBeenCalledWith('base64://iVBORw0KGgo=', undefined)
     expect(logger).toHaveBeenCalledWith('debug', expect.stringContaining('素材管理上传成功'))
+    expect(logger).toHaveBeenCalledWith(
+      'info',
+      expect.stringContaining('[图片上传] 选择 qqbot-media（配置顺序 external > qqbot-media > builtin > fallback）')
+    )
   })
 
-  it('keeps the user fileToUrl handler ahead of material management by default', async () => {
+  it('reports the user fileToUrl handler selection ahead of material management by default', async () => {
     mocks.hasHandler = true
     mocks.fileToUrl.mockResolvedValue({ url: 'https://user.example/image', width: 2, height: 3 })
     const upload = vi.fn()
+    const logger = vi.fn()
 
     await expect(
       resolvePreferredMediaSource(
-        createContext(upload),
+        createContext(upload, logger),
         'image',
         'base64://iVBORw0KGgo=',
         undefined,
@@ -98,6 +116,7 @@ describe('resolvePreferredMediaSource', () => {
     expect(upload).not.toHaveBeenCalled()
     expect(mocks.fileToUrl).toHaveBeenCalledTimes(1)
     expect(mocks.fileToUrl.mock.calls[0][3]).toMatchObject({ allowBuiltinFileToUrl: false })
+    expect(logger).toHaveBeenCalledWith('info', expect.stringContaining('[图片上传] 选择 external'))
   })
 
   it('tries the built-in fileToUrl after material management fails', async () => {

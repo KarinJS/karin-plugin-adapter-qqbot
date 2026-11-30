@@ -10,8 +10,7 @@ import {
 import { groupElements } from './grouping'
 import { canSendGuildMarkdown, disableGuildMarkdown, isGuildMarkdownForbiddenError } from './guild-markdown'
 import { resolvePreferredMediaSource } from './media-source'
-import { buildMarkdownImageLine, imagesToMarkdown, splitMarkdownImages } from './text-to-md'
-import type { FileToUrlExtra } from './media-source'
+import { buildMarkdownImageLine, splitMarkdownImages } from './text-to-md'
 import { BUTTON_ONLY_MARKDOWN, KEYBOARD_MAX_BUTTONS_PER_ROW, KEYBOARD_MAX_ROWS } from '@/core/constants'
 import type { Contact, ElementTypes, SendMsgResults } from 'node-karin'
 import type { AdapterQQBot } from './base'
@@ -68,17 +67,15 @@ const sendGuildMarkdown = async (
 
   if (grouping.text.length) lines.push(grouping.text.join(''))
 
-  /**
-   * 频道用的是 channel_id，不存在 QQ 上传接口要求的 group_openid / user_openid，
-   * 所以只能标明执行发送的 bot，拿不出可用的上传会话。
-   */
-  const extra: FileToUrlExtra = { selfId: ctx.selfId, purpose: 'markdown' }
-
-  // guild 场景：公网图片直接进 markdown，本地/base64 图片按当前机器人的图片上传渠道顺序解析
-  if (grouping.guildImageUrls.length) {
-    const mdImages = await imagesToMarkdown(grouping.guildImageUrls, extra)
-    lines.push(...mdImages)
-  }
+  // 公网图片并行探测宽高，按消息中的顺序写入 Markdown。
+  lines.push(
+    ...(await Promise.all(
+      grouping.guildImageUrls.map(async (url) => {
+        const resolved = await resolvePreferredMediaSource(ctx, 'image', url, 'image.jpg', undefined, 'markdown')
+        return buildMarkdownImageLine(resolved.source, '', resolved.size)
+      })
+    ))
+  )
   /** 走到 fallback（或无可用 URL 渠道）的本地图片，改走 file_image 单独发送。 */
   const fallbackImages: string[] = []
   for (const file of grouping.guildImageFiles) {
@@ -175,6 +172,9 @@ const sendGuildClassic = async (
   const content = lines.join('\n').trim()
   if (content) items.push(ctx.super.guild.text(content))
 
+  if (images.length) {
+    ctx.logger('info', `[图片上传] 频道普通消息直接发送 ${images.length} 张图片，跳过渠道排序`)
+  }
   for (const image of images) {
     items.push(await buildGuildImageItem(image))
   }

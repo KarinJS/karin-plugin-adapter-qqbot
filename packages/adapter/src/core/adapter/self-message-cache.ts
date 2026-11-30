@@ -147,11 +147,13 @@ const prepareStaticElement = async (
    * 图片只有当外部图床（external）排在首位时才提前换取 URL 并替换 send，
    * 避免覆盖机器人在 imageUploadOrder 中把官方素材管理、内置图床或富媒体上传排在前面的选择。
    */
-  if (element.type === 'image' && normalizeImageUploadOrder(ctx.cfg?.imageUploadOrder)[0] !== 'external') {
+  const imageOrder = element.type === 'image' ? normalizeImageUploadOrder(ctx.cfg?.imageUploadOrder) : undefined
+  if (imageOrder && imageOrder[0] !== 'external') {
     try {
       const extra: FileToUrlExtra = { selfId: ctx.selfId, purpose: 'media', origin, allowBuiltinFileToUrl: false }
       const res = await fileToUrl(element.type, element.file, element.name || DEFAULT_FILENAME[element.type], extra)
       if (!res?.url) return { send: element, cache: null }
+      ctx.logger('info', '[图片上传] external 已为自身消息缓存取得地址，本次发送仍按配置顺序选取渠道')
       const cached = { ...element, file: res.url } as ElementTypes
       if (cached.type === 'image') {
         const { width, height } = res as { width?: number; height?: number }
@@ -180,6 +182,9 @@ const prepareStaticElement = async (
     if (!res?.url) {
       ctx.logger('debug', `[getMsg] 没有 fileToUrl 处理器接手 ${element.type}，跳过该元素的缓存`)
       return { send: element, cache: null }
+    }
+    if (imageOrder) {
+      ctx.logger('info', `[图片上传] 选择 external（配置顺序 ${imageOrder.join(' > ')}），自身消息缓存和发送复用此地址`)
     }
 
     const cached = { ...element, file: res.url } as ElementTypes
