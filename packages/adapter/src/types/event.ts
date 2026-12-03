@@ -297,7 +297,7 @@ export interface C2CMsgEvent extends BaseEvent {
     author: C2CUser
     /** 消息文本内容 */
     content: string
-    /** 消息 ID，可用于被动回复和撤回 */
+    /** 消息 ID，可在 60 分钟内用于被动回复，每条消息最多回复 4 次。 */
     id: string
     /** 消息发送时间，RFC3339 格式 */
     timestamp: string
@@ -348,7 +348,7 @@ export interface GroupMsgEvent extends BaseEvent {
     group_openid: string
     /** 绑定第三方应用时提供的跨应用群标识。 */
     union_group_openid?: string
-    /** 消息 ID，可用于被动回复和撤回 */
+    /** 消息 ID，可在 60 分钟内被动回复；也可通过单聊接口私聊回复该群消息发送者（好友关系要求由平台校验），并可用于撤回。 */
     id: string
     /** 消息发送时间，RFC3339 格式 */
     timestamp: string
@@ -747,8 +747,8 @@ export interface GroupJoinRequestEvent extends BaseEvent {
 /**
  * 互动事件
  *
- * 用户与机器人的互动操作触发此事件，包括消息按钮点击、快捷菜单回调、
- * 消息反馈、清空会话、进出故事集、切换模型、用户 / 群授权等。
+ * 用户与机器人的互动操作触发此事件，包括消息按钮点击、快捷菜单回调、消息反馈。
+ * 文档 v1.52.0 仅公开 type=11/12/13；保留 number 类型以兼容平台扩展事件。
  *
  * 仅 `type=11`（消息按钮）和 `type=12`（快捷菜单）需要调用
  * `PUT /interactions/{interaction_id}` 回应，否则客户端会一直 loading 直到超时；
@@ -765,12 +765,6 @@ export interface InteractionEvent extends BaseEvent {
      * - `11`：消息按钮回调（INLINE_KEYBOARD），用户点击消息中的内联键盘按钮
      * - `12`：单聊快捷菜单回调（CALLBACK_COMMAND），用户点击单聊场景下的自定义菜单
      * - `13`：消息反馈（MESSAGE_FEEDBACK），用户对智能体消息进行点赞 / 点踩
-     * - `14`：清空会话（CLEAR_SESSION），用户清空智能体会话历史
-     * - `15`：进出故事集（IN_OUT_STORY），用户进入或退出故事集
-     * - `16`：切换模型（SWITCH_MODEL），用户切换智能体模型
-     * - `18`：用户授权（USER_AUTHORIZE）
-     * - `19`：群授权（GROUP_AUTHORIZE）
-     * - `20`：群授权状态变更（GROUP_AUTHORIZE_STATUS）
      */
     type: number
     /** 事件 ID，用于被动消息发送和互动回调：PUT /interactions/{id}。 */

@@ -16,7 +16,7 @@ import type {
  * 消息发送 + 撤回
  */
 export class MessagesApi extends Http {
-  /** 单聊消息 */
+  /** 单聊消息；msg_id 可为群消息 ID，用于私聊回复该群消息发送者（需为好友关系）。 */
   sendFriendMsg(openid: string, body: SendQQMsg): Promise<SendQQMsgResponse> {
     return this.post(`/v2/users/${openid}/messages`, body)
   }

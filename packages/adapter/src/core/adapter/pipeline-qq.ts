@@ -338,6 +338,9 @@ const warnUnsupportedCommandEnterMarkdowns = (ctx: AdapterQQBot, markdowns: stri
 /**
  * 逐条发送 + 被动消息附加 + 引用回复
  */
+const passiveSequences = new WeakMap<AdapterQQBot, Map<string, number>>()
+const PASSIVE_SEQUENCE_MAX_ENTRIES = 100_000
+
 const flushQQ = async (
   ctx: AdapterQQBot,
   contact: Contact<'friend' | 'group'>,
@@ -346,6 +349,17 @@ const flushQQ = async (
 ): Promise<SendMsgResults> => {
   const result = ctx.initSendMsgResults()
   const passiveSource = resolvePassiveQQ(grouping)
+  const cachedGroupPassiveMessage =
+    contact.scene === 'friend' &&
+    passiveSource?.type === 'msg' &&
+    passiveSource.id
+      ? await getCachedGroupPassiveMessage(ctx, passiveSource.id)
+      : undefined
+  const groupPassiveMessage = cachedGroupPassiveMessage !== undefined
+  const groupSenderId = cachedGroupPassiveMessage?.sender.userId
+  if (contact.scene === 'friend' && groupPassiveMessage && groupSenderId && groupSenderId !== contact.peer) {
+    throw new Error('[sendQQ] 群消息私聊回复的 user_openid 必须是该群消息的发送者')
+  }
   const passive = buildPassiveQQ(ctx, contact.scene, grouping)
   const send =
     contact.scene === 'friend'
@@ -353,19 +367,20 @@ const flushQQ = async (
       : (peer: string, item: SendQQMsg) => ctx.super.messages.sendGroupMsg(peer, item)
 
   /**
-   * 同一个 msg_id 的单聊回复最多四次、群聊最多五次；event_id 回复不使用此批次限制。
-   * 超出部分不请求平台接口，避免在一次拆分发送中超过平台配额。
+   * QQ 私聊 msg_id 最多回复 4 次；群消息最多回复 50 次，其中 50 次额度由平台
+   * 按开发者是否为群主/管理员判定。群消息私聊回复通过缓存的原消息识别来源，
+   * 实际可用次数及群内/私聊共用的总次数仍由平台校验；event_id 不使用此批次限制。
    */
   const maxItems =
     passiveSource?.type === 'msg' && passiveSource.id
-      ? contact.scene === 'friend'
-        ? C2C_PASSIVE_REPLY_LIMIT
-        : GROUP_PASSIVE_REPLY_LIMIT
+      ? contact.scene === 'group' || groupPassiveMessage
+        ? GROUP_PASSIVE_REPLY_LIMIT
+        : C2C_PASSIVE_REPLY_LIMIT
       : Infinity
   if (items.length > maxItems) {
     ctx.logger(
       'warn',
-      `${contact.scene === 'friend' ? '单聊' : '群聊'}被动回复最多 ${maxItems} 条，已跳过 ${items.length - maxItems} 条`
+      `${groupPassiveMessage ? '群消息私聊回复' : contact.scene === 'friend' ? '单聊' : '群聊'}被动回复最多 ${maxItems} 条，已跳过 ${items.length - maxItems} 条`
     )
   }
 
@@ -446,6 +461,23 @@ const isInvalidEventIdError = (err: unknown): boolean => {
 }
 
 /**
+ * 读取被动消息来源中的群消息，用于支持群消息跨场景私聊回复。
+ * 缓存命中时可同时校验私聊目标确实是原消息发送者；未命中时回退到普通单聊额度。
+ *
+ * @param ctx 适配器实例。
+ * @param messageId 被动回复的消息 ID。
+ * @returns 命中的群消息；其他场景或缓存不可用时返回 undefined。
+ */
+const getCachedGroupPassiveMessage = async (ctx: AdapterQQBot, messageId: string) => {
+  try {
+    const message = await ctx.messageStore.get(String(ctx.cfg.appId), messageId)
+    return message?.contact.scene === 'group' ? message : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * 解析 QQ 场景应使用的被动回复来源。
  *
  * `msg_id/event_id` 是 QQBot 被动发送凭证，不等于客户端展示引用使用的
@@ -483,9 +515,25 @@ const attachVisibleReferenceQQ = (item: SendQQMsg, grouping: Grouping<'qq'>): bo
  * @param grouping 已归类的消息段。
  * @returns 0..65535 范围内的 msg_seq。
  */
-const nextPassiveMsgSeq = (grouping: Grouping<'qq'>): number => {
-  grouping.pasmsg.seq = (grouping.pasmsg.seq + 1) % 65536
-  return grouping.pasmsg.seq
+const nextPassiveMsgSeq = (ctx: AdapterQQBot, grouping: Grouping<'qq'>): number => {
+  const key = `${grouping.pasmsg.type}:${grouping.pasmsg.id}`
+  let sequences = passiveSequences.get(ctx)
+  if (!sequences) {
+    sequences = new Map()
+    passiveSequences.set(ctx, sequences)
+  }
+
+  const previous = sequences.get(key)
+  if (previous !== undefined) sequences.delete(key)
+  const sequence = previous !== undefined ? (previous + 1) % 65536 : (grouping.pasmsg.seq + 1) % 65536
+  sequences.set(key, sequence)
+  if (sequences.size > PASSIVE_SEQUENCE_MAX_ENTRIES) {
+    const oldest = sequences.keys().next().value
+    if (oldest !== undefined) sequences.delete(oldest)
+  }
+
+  grouping.pasmsg.seq = sequence
+  return sequence
 }
 
 /**
@@ -504,13 +552,13 @@ const buildPassiveQQ = (ctx: AdapterQQBot, scene: 'friend' | 'group', grouping: 
       return (_item: SendQQMsg) => undefined
     }
     return (item: SendQQMsg) => {
-      item.msg_seq = nextPassiveMsgSeq(grouping)
+      item.msg_seq = nextPassiveMsgSeq(ctx, grouping)
       item.event_id = source.id
     }
   }
 
   return (item: SendQQMsg) => {
-    item.msg_seq = nextPassiveMsgSeq(grouping)
+    item.msg_seq = nextPassiveMsgSeq(ctx, grouping)
     item.msg_id = source.id
   }
 }

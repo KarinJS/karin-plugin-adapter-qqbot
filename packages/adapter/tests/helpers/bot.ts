@@ -77,6 +77,7 @@ export const createBot = async (
 
   const savedMessages: unknown[] = []
   vi.spyOn(bot, 'messageStore', 'get').mockReturnValue({
+    get: vi.fn().mockResolvedValue(null),
     save: async (_appId: string, message: unknown) => {
       savedMessages.push(message)
     },

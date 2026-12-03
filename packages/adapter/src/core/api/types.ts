@@ -23,7 +23,7 @@ export interface MessageReference {
 export interface QQMessageID {
   /** 前置收到的事件 ID，用于发送被动消息，支持事件："INTERACTION_CREATE"、"C2C_MSG_RECEIVE"、"FRIEND_ADD" */
   event_id?: string
-  /** 前置收到的用户发送过来的消息 ID，用于发送被动（回复）消息 */
+  /** 前置消息 ID，用于 60 分钟内的被动回复；群消息 ID 可用于单聊接口私聊回复原发送者（需为好友关系，回复次数与群内共用）。 */
   msg_id?: string
   /** 回复消息的序号，与 msg_id 联合使用，避免相同消息id回复重复发送，不填默认是1。相同的 msg_id + msg_seq 重复发送会失败。 */
   msg_seq?: number
@@ -291,7 +291,7 @@ export interface SendQQStreamMessageRequest {
   stream_msg_id?: string
   /** 前置事件 ID（被动消息，与 msg_id 二选一） */
   event_id?: string
-  /** 前置消息 ID（被动消息，与 event_id 二选一） */
+  /** 前置消息 ID（与 event_id 二选一）；群消息 ID 可用于私聊回复原发送者的场景未在流式接口文档中声明。 */
   msg_id?: string
   /** 回复序号，与 msg_id 联合使用 */
   msg_seq?: number

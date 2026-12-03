@@ -206,13 +206,21 @@ describe('standard bot card messages', () => {
 
   it.each([
     ['friend', 4],
-    ['group', 5],
-  ] as const)('limits one batch of %s passive replies to %i messages', async (scene, limit) => {
+    ['group', 50],
+  ] as const)('limits one batch of %s passive replies to the documented maximum of %i messages', async (scene, limit) => {
     const { bot, requests } = await createBot(() => ({ id: 'sent-card', timestamp: 1794902400 }))
     const { karin, segment } = await import('node-karin')
     const contact = scene === 'friend' ? karin.contactFriend('user-openid') : karin.contactGroup('group-openid')
+    vi.mocked(bot.messageStore.get).mockResolvedValue({
+      messageId: 'source-message',
+      messageSeq: 0,
+      time: Date.now(),
+      contact,
+      sender: karin.groupSender('user-openid', 'member', '用户'),
+      elements: [],
+    })
     await bot.sendMsg(contact, [
-      ...Array.from({ length: 6 }, () => segment.json(JSON.stringify({ msg_type: 8, card }))),
+      ...Array.from({ length: limit + 1 }, () => segment.json(JSON.stringify({ msg_type: 8, card }))),
       segment.pasmsg('source-message'),
     ])
     expect(requests).toHaveLength(limit)
@@ -221,6 +229,106 @@ describe('standard bot card messages', () => {
         expect.objectContaining({ msg_type: 8, msg_id: 'source-message', msg_seq: expect.any(Number) })
       )
     )
+  })
+
+  it('uses group-message reply limits when privately replying 59 minutes after receiving the group message', async () => {
+    const { bot, requests } = await createBot(() => ({ id: 'sent-card', timestamp: 1794902400 }))
+    const { karin, segment } = await import('node-karin')
+    const groupMessage = {
+      messageId: 'group-source-message',
+      messageSeq: 0,
+      time: Date.now() - 59 * 60 * 1000,
+      contact: karin.contactGroup('group-openid'),
+      sender: karin.groupSender('member-openid', 'member', '成员'),
+      elements: [],
+    }
+    vi.mocked(bot.messageStore.get).mockResolvedValue(groupMessage)
+
+    await bot.sendMsg(karin.contactFriend('member-openid'), [
+      ...Array.from({ length: 51 }, () => segment.json(JSON.stringify({ msg_type: 8, card }))),
+      segment.pasmsg(groupMessage.messageId),
+    ])
+
+    expect(requests).toHaveLength(50)
+    expect(requests.map((request) => request.url)).toEqual(Array(50).fill('/v2/users/member-openid/messages'))
+    expect(requests.map((request) => request.body)).toEqual(
+      Array.from({ length: 50 }, () =>
+        expect.objectContaining({ msg_type: 8, msg_id: 'group-source-message', msg_seq: expect.any(Number) })
+      )
+    )
+  })
+
+  it('rejects private replies to a group message when the target is not its author', async () => {
+    const { bot, requests } = await createBot(() => ({ id: 'sent-card', timestamp: 1794902400 }))
+    const { karin, segment } = await import('node-karin')
+    vi.mocked(bot.messageStore.get).mockResolvedValue({
+      messageId: 'group-source-message',
+      messageSeq: 0,
+      time: Date.now(),
+      contact: karin.contactGroup('group-openid'),
+      sender: karin.groupSender('member-openid', 'member', '成员'),
+      elements: [],
+    })
+
+    await expect(
+      bot.sendMsg(karin.contactFriend('another-member-openid'), [
+        segment.text('私聊回复'),
+        segment.pasmsg('group-source-message'),
+      ])
+    ).rejects.toThrow('user_openid 必须是该群消息的发送者')
+    expect(requests).toHaveLength(0)
+  })
+
+  it.each(['missing', 'unavailable'] as const)('falls back to the private reply limit when the source cache is %s', async (cacheState) => {
+    const { bot, requests } = await createBot(() => ({ id: 'sent-card', timestamp: 1794902400 }))
+    const { karin, segment } = await import('node-karin')
+    if (cacheState === 'unavailable') vi.mocked(bot.messageStore.get).mockRejectedValue(new Error('cache unavailable'))
+    await bot.sendMsg(karin.contactFriend('member-openid'), [
+      ...Array.from({ length: 6 }, () => segment.json(JSON.stringify({ msg_type: 8, card }))),
+      segment.pasmsg('uncached-group-message'),
+    ])
+    expect(requests).toHaveLength(4)
+    expect(bot.messageStore.get).toHaveBeenCalledWith('test-app', 'uncached-group-message')
+    expect(requests.every((request) => (request.body as { msg_id?: string }).msg_id === 'uncached-group-message')).toBe(true)
+  })
+
+  it('shares reply sequence allocation across concurrent group and private sends', async () => {
+    const { bot, requests } = await createBot(() => ({ id: 'sent-card', timestamp: 1794902400 }))
+    const { karin, segment } = await import('node-karin')
+    vi.mocked(bot.messageStore.get).mockResolvedValue({
+      messageId: 'shared-source-message',
+      messageSeq: 0,
+      time: Date.now(),
+      contact: karin.contactGroup('group-openid'),
+      sender: karin.groupSender('member-openid', 'member', '成员'),
+      elements: [],
+    })
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0)
+    const random = vi.spyOn(Math, 'random').mockReturnValue(65535 / 65536)
+    try {
+      await Promise.all([
+        bot.sendMsg(karin.contactGroup('group-openid'), [segment.text('群回复'), segment.pasmsg('shared-source-message')]),
+        bot.sendMsg(karin.contactFriend('member-openid'), [segment.text('私聊回复'), segment.pasmsg('shared-source-message')]),
+      ])
+      await bot.sendMsg(karin.contactGroup('group-openid'), [segment.text('再次回复'), segment.pasmsg('shared-source-message')])
+    } finally {
+      now.mockRestore()
+      random.mockRestore()
+    }
+    const sequences = requests.map((request) => (request.body as { msg_seq: number }).msg_seq)
+    expect(requests).toHaveLength(3)
+    expect(new Set(sequences).size).toBe(3)
+    expect(sequences.every((seq) => Number.isInteger(seq) && seq >= 0 && seq < 65536)).toBe(true)
+  })
+
+  it.each([40034128, 40034005, 40184001])('propagates platform quota, expiry or friendship rejection (%i) without an active retry', async (code) => {
+    const { bot, requests } = await createBot(() => { throw new Error('QQ rejected: ' + code) })
+    const { karin, segment } = await import('node-karin')
+    await expect(bot.sendMsg(karin.contactFriend('member-openid'), [
+      segment.text('私聊回复'), segment.pasmsg('group-source-message'),
+    ])).rejects.toThrow(String(code))
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toMatchObject({ msg_id: 'group-source-message' })
   })
 
   it('allows the same number of active group cards without imposing the passive reply limit', async () => {
