@@ -2,7 +2,8 @@
 
 向指定群发送消息。支持文本/Markdown/富媒体等类型，可附带内嵌键盘。 注意: 群消息不支持流式参数
 
-* 被动消息有效时间 **5 分钟**，每个消息最多回复 **5 次**
+* 被动消息有效时间 **60 分钟**，每个消息最多回复 **5 次**；机器人开发者（机器人账号的管理员）为该群群主或管理员时，每个消息最多回复 **50 次**
+* 群消息支持通过单聊私聊回复：使用群消息的 msg\_id 调用 [发送单聊消息](/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html) 接口，可私聊回复该群消息的发送者，要求该用户与机器人为好友关系。有效时间按群消息计算，回复次数与群内回复共用同一个 msg\_id 的上限
 * 主动消息频控规则
   * Bot 维度（发送方）：企业认证/个人身份证认证 **60/qpm**；未认证 **30/qpm**
   * 单关系维度（接收方）：**20/qpm**，每个群 1 天最多接收 **1000** 条
@@ -31,7 +32,7 @@
 |content|string|否|文本内容。msg\_type=0 时为全文 注意: 传了 markdown 后此字段必须为空|
 |markdown|[MessageMarkdown](#schema-messagemarkdown)|否|Markdown 消息。msg\_type=2 时必填 注意: 填写此字段后 content/ark 必须全为空|
 |keyboard|[Keyboard](#schema-keyboard)|否|内嵌键盘。短形式只传 id，长形式传 content.rows|
-|msg\_id|string|否|被动回复的消息 ID。从 GROUP\_AT\_MESSAGE\_CREATE 等事件的 d.id 获取，5 分钟内有效|
+|msg\_id|string|否|被动回复的消息 ID。从 GROUP\_AT\_MESSAGE\_CREATE 等事件的 d.id 获取，60 分钟内有效。该 msg\_id 也可用于 [发送单聊消息](/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html) 接口，私聊回复该群消息的发送者（需为好友关系）|
 |event\_id|string|否|被动回复的事件 ID。从事件最外层的id获取。与 msg\_id 二选一，支持事件："INTERACTION\_CREATE"、"GROUP\_ADD\_ROBOT"、"GROUP\_MSG\_RECEIVE"|
 |msg\_seq|integer|否|回复消息的序号，与 msg\_id 联合使用，避免相同消息 id 回复重复发送，不填默认是 1。相同的 msg\_id + msg\_seq 重复发送会失败。|
 |media|[MediaInfo](#schema-mediainfo)|否|富媒体消息。msg\_type=7 时填写，file\_info 来自 /v2/groups/{group\_openid}/files|

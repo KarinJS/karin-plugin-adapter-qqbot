@@ -54,6 +54,8 @@ DELETE /v2/groups/B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5/messages/0123456789ABCDEF0123
 |40061001|请求参数无效|请检查请求参数格式|
 |40062003|无操作权限|请检查机器人是否有操作权限，机器人是否为群管理员或者发消息的用户是否为普通用户|
 |40064004|已超出消息撤回时限|消息发送超过2分钟后不可撤回|
+|40064009|操作失败，消息已被其他成员撤回|操作失败，消息已被其他成员撤回|
+|40064010|操作失败，消息已被本机器人撤回，无法重复操作|机器人已经撤回过消息，重复撤回|
 |50065001|消息撤回失败，请稍后重试|请稍后重试|
 
 ← [发送群聊消息](/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html) [群消息（全量模式）](/wiki/develop/api-v2/autogen/event/group_message_create.html) →

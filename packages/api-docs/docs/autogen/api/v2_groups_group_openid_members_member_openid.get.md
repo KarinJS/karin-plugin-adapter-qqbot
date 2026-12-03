@@ -72,6 +72,8 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/members/7A3B9C1D5E2F4A6B8C0D1E3F
 
 |错误码|描述|排查建议|
 |---|---|---|
+|40103002|请求错误|检查请求|
+|40011028|请求的资源不存在(用户/群已注销)|群已经解散|
 |11253|应用无接口访问权限|该接口仅白名单机器人可用，请联系平台运营申请权限|
 
 ← [获取群成员列表](/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_members.get.html) [群成员批量移除](/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_batch_remove_members.post.html) →

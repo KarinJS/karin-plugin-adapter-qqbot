@@ -16,7 +16,7 @@
 |名称|类型|描述|
 |---|---|---|
 |id|string|事件 ID，用于被动消息发送和互动回调|
-|type|integer|互动类型 11 - 消息按钮回调（INLINE\_KEYBOARD）：用户点击消息中的内联键盘按钮 12 - 单聊快捷菜单回调（CALLBACK\_COMMAND）：用户点击单聊场景下的自定义菜单 13 - 消息反馈（MESSAGE\_FEEDBACK）：用户对智能体消息进行点赞/点踩反馈 14 - 清空会话（CLEAR\_SESSION）：用户清空智能体会话历史 15 - 进出故事集（IN\_OUT\_STORY）：用户进入或退出故事集 16 - 切换模型（SWITCH\_MODEL）：用户切换智能体模型 18 - 用户授权（USER\_AUTHORIZE）：用户授权事件 19 - 群授权（GROUP\_AUTHORIZE）：群授权事件 20 - 群授权状态变更（GROUP\_AUTHORIZE\_STATUS）|
+|type|integer|互动类型 11 - 消息按钮回调（INLINE\_KEYBOARD）：用户点击消息中的内联键盘按钮 12 - 单聊快捷菜单回调（CALLBACK\_COMMAND）：用户点击单聊场景下的自定义菜单 13 - 消息反馈（MESSAGE\_FEEDBACK）：用户对智能体消息进行点赞/点踩反馈|
 |scene|string|事件发生场景。c2c=单聊, group=群聊, guild=频道|
 |chat\_type|integer|聊天场景。0=频道, 1=群聊, 2=单聊|
 |timestamp|string|触发时间，RFC3339 格式|
