@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.7.0](https://github.com/KarinJS/karin-plugin-adapter-qqbot/compare/adapter-qqbot-v3.6.0...adapter-qqbot-v3.7.0) (2026-12-03)
+
+
+### Features
+
+* 同步 QQ 群消息被动回复规则 ([060e038](https://github.com/KarinJS/karin-plugin-adapter-qqbot/commit/060e038ca6bcc803ab08d87ccdc6f621059f03ce))
+* 同步 QQBot 官方接口能力与适配器逻辑 ([97b246a](https://github.com/KarinJS/karin-plugin-adapter-qqbot/commit/97b246a155b294d92b5ac03b73677017da78d4b6))
+* 支持按机器人配置图片上传渠道优先级 ([#80](https://github.com/KarinJS/karin-plugin-adapter-qqbot/issues/80)) ([a06f9c9](https://github.com/KarinJS/karin-plugin-adapter-qqbot/commit/a06f9c9e29a6ce96acd6e6b1d289bf3648e8090e))
+* 新增图文卡片消息发送支持 (msg_type=8) ([a6974a3](https://github.com/KarinJS/karin-plugin-adapter-qqbot/commit/a6974a322473b9c959cb4393df6fc9980a38ab06))
+
 ## [3.6.0](https://github.com/KarinJS/karin-plugin-adapter-qqbot/compare/adapter-qqbot-v3.5.0...adapter-qqbot-v3.6.0) (2026-10-30)
 
 
