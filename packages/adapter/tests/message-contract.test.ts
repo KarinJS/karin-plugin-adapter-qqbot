@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { cleanupTestSandbox, createBot } from './helpers/bot'
 import { EventEnum } from '@/types/event'
 import type { C2CMsgEvent, GroupMsgEvent } from '@/types/event'
@@ -26,6 +26,90 @@ const card = {
     pic_url: 'https://example.com/cover.png',
   },
 }
+
+describe('image upload channel selection', () => {
+  it.each([
+    { first: 'builtin', second: 'fallback', messageType: 2 },
+    { first: 'fallback', second: 'builtin', messageType: 7 },
+  ] as const)('reports $first for a local image when configured first', async ({ first, second, messageType }) => {
+    const { bot, requests } = await createBot(() => ({ id: 'sent-image', timestamp: 1794902400 }))
+    const { karin, segment } = await import('node-karin')
+    bot.cfg.imageUploadOrder = [first, second, 'external', 'qqbot-media']
+    bot.cfg.messageCache.enable = false
+    vi.spyOn(bot.super.media, 'uploadForUrl').mockResolvedValue({
+      url: 'https://chunks.example/image.png?signature=private',
+      response: { id: 'file-id', file_uuid: 'file-id', file_info: 'file-info', ttl: 60 },
+    })
+    vi.spyOn(bot.super.media, 'uploadFallback').mockResolvedValue({
+      id: 'file-id',
+      file_uuid: 'file-id',
+      file_info: 'file-info',
+      ttl: 60,
+    })
+    const file = 'base64://iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+WZ8YAAAAASUVORK5CYII='
+
+    await bot.sendMsg(karin.contactGroup('group-openid'), [segment.image(file)])
+
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toMatchObject({ msg_type: messageType })
+    expect(bot.logger).toHaveBeenCalledWith(
+      'info',
+      expect.stringContaining(`[图片上传] 选择 ${first}（配置顺序 ${first} > ${second} > external > qqbot-media）`)
+    )
+    expect(vi.mocked(bot.logger).mock.calls.flat().join(' ')).not.toMatch(/base64:\/\/|signature=private/)
+  })
+
+  it('reports a direct image address even when fallback is configured first', async () => {
+    const { bot, requests } = await createBot(() => ({ id: 'sent-image', timestamp: 1794902400 }))
+    const { karin, segment } = await import('node-karin')
+    bot.cfg.imageUploadOrder = ['fallback', 'external', 'qqbot-media', 'builtin']
+    const url = 'https://images.example/image.png?signature=private'
+
+    await bot.sendMsg(karin.contactFriend('user-openid'), [segment.markdown(`![图片 #1px #1px](${url})`)])
+
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toMatchObject({ msg_type: 2, markdown: { content: expect.stringContaining(url) } })
+    expect(bot.logger).toHaveBeenCalledWith('info', expect.stringContaining('[图片上传] 选择 public-url'))
+    expect(vi.mocked(bot.logger).mock.calls.flat().join(' ')).not.toContain(url)
+  })
+
+  it('reports that a classic guild message sends images directly as attachments', async () => {
+    const { bot, requests } = await createBot(
+      () => ({ id: 'sent-image', timestamp: '2026-11-30T03:00:00Z' }),
+      'classic-guild'
+    )
+    const { disableGuildMarkdown } = await import('@/core/adapter/guild-markdown')
+    const { karin, segment } = await import('node-karin')
+    disableGuildMarkdown(bot.selfId)
+    const url = 'https://images.example/image.png'
+
+    await bot.sendMsg(karin.contactGuild('guild-id', 'channel-id'), [segment.image(url)])
+
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toEqual({ type: 'image', image: url })
+    expect(bot.logger).toHaveBeenCalledWith('info', expect.stringContaining('[图片上传] 频道普通消息'))
+  })
+
+  it('reports a direct image address in a guild markdown message', async () => {
+    const { bot, requests } = await createBot(
+      () => ({ id: 'sent-image', timestamp: '2026-11-30T03:00:00Z' }),
+      'guild-markdown'
+    )
+    const { karin, segment } = await import('node-karin')
+    const url = 'https://images.example/image.png?signature=private'
+    const size = vi.spyOn(await import('@/utils/common'), 'getImageSize').mockResolvedValue({ width: 1, height: 1 })
+    try {
+      await bot.sendMsg(karin.contactGuild('guild-id', 'channel-id'), [segment.image(url)])
+    } finally {
+      size.mockRestore()
+    }
+
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toMatchObject({ type: 'markdown', markdown: { content: expect.stringContaining(url) } })
+    expect(bot.logger).toHaveBeenCalledWith('info', expect.stringContaining('[图片上传] 选择 public-url'))
+    expect(vi.mocked(bot.logger).mock.calls.flat().join(' ')).not.toContain(url)
+  })
+})
 
 describe('official message request contracts', () => {
   it('keeps the wakeup flag in C2C messages and strips it from group messages without changing the caller payload', async () => {

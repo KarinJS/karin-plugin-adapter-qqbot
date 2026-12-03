@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useConfigStore } from '@/hooks/useConfigStore'
 import type { SaveState } from '@/components/SaveStatus'
-import type { BotConfig } from '@/lib/types'
+import { normalizeImageUploadOrder, type BotConfig } from '@/lib/types'
 
-const cloneBot = (bot: BotConfig): BotConfig => structuredClone(bot)
+const cloneBot = (bot: BotConfig): BotConfig => ({
+  ...structuredClone(bot),
+  imageUploadOrder: normalizeImageUploadOrder(bot.imageUploadOrder),
+})
 
 /**
  * 服务端会重新格式化配置，对象键顺序可能变化；比较草稿时忽略顺序。
@@ -67,7 +70,7 @@ export const useBotEditor = (bot: BotConfig): BotEditor => {
   }
 
   const otherAppIds = config.filter((item) => item.appId !== bot.appId).map((item) => item.appId)
-  const dirty = stableStringify(currentDraft) !== stableStringify(bot)
+  const dirty = stableStringify(currentDraft) !== stableStringify(cloneBot(bot))
 
   const patch = (next: Partial<BotConfig>) => {
     setDraft((current) => ({ ...(draftMatchesBot ? current : cloneBot(bot)), ...next }))
@@ -110,6 +113,7 @@ export const useBotEditor = (bot: BotConfig): BotEditor => {
       ...currentDraft,
       appId: currentDraft.appId.trim(),
       secret: currentDraft.secret.trim(),
+      imageUploadOrder: normalizeImageUploadOrder(currentDraft.imageUploadOrder),
       regex: currentDraft.regex
         .map((rule) => ({ reg: rule.reg.trim(), rep: rule.rep }))
         .filter((rule) => rule.reg.length > 0),

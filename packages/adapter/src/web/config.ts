@@ -6,13 +6,14 @@ import {
   router,
 } from 'node-karin'
 import type { Request, Response } from 'node-karin/express'
-import { getDefaultConfig, formatConfig, pkg, readConfigFile, writeConfig } from '@/utils/config'
-import type { Config, MessageCacheLevel, QQBotConfig } from '@/types/config'
+import { getDefaultConfig, formatConfig, normalizeImageUploadOrder, pkg, readConfigFile, writeConfig } from '@/utils/config'
+import { DEFAULT_IMAGE_UPLOAD_ORDER, type Config, type ImageUploadChannel, type MessageCacheLevel, type QQBotConfig } from '@/types/config'
 
 const MAX_BOTS = 50
 const MAX_REGEX_RULES = 50
 const EVENT_TYPES = [0, 1, 2] as const
 const MESSAGE_CACHE_LEVELS: MessageCacheLevel[] = ['minimal', 'standard', 'full']
+const IMAGE_UPLOAD_CHANNELS = new Set<ImageUploadChannel>(DEFAULT_IMAGE_UPLOAD_ORDER)
 
 class ValidationError extends Error {}
 
@@ -51,6 +52,17 @@ const readEventType = (value: unknown, field: string): 0 | 1 | 2 => {
 const readGuildMode = (value: unknown, field: string): 0 | 1 => {
   const result = readInteger(value, field, 0, 1, 0)
   return result === 1 ? 1 : 0
+}
+
+const readImageUploadOrder = (value: unknown, field: string): ImageUploadChannel[] => {
+  if (value === undefined || value === null) return [...DEFAULT_IMAGE_UPLOAD_ORDER]
+  if (!Array.isArray(value)) throw new ValidationError(`${field} 必须是数组`)
+  for (const item of value) {
+    if (typeof item !== 'string' || !IMAGE_UPLOAD_CHANNELS.has(item as ImageUploadChannel)) {
+      throw new ValidationError(`${field} 包含无效的图片上传渠道`)
+    }
+  }
+  return normalizeImageUploadOrder(value)
 }
 
 const readMessageCacheLevel = (value: unknown, field: string): MessageCacheLevel => {
@@ -108,6 +120,7 @@ const parseConfig = (input: unknown): Config => {
       'qqEnable',
       'guildEnable',
       'guildMode',
+      'imageUploadOrder',
       'regex',
       'messageCache',
       'event',
@@ -123,6 +136,7 @@ const parseConfig = (input: unknown): Config => {
       qqEnable: readBoolean(raw.qqEnable, `${label}的 QQ 场景开关`, true),
       guildEnable: readBoolean(raw.guildEnable, `${label}的频道场景开关`, true),
       guildMode: readGuildMode(raw.guildMode, `${label}的频道模式`),
+      imageUploadOrder: readImageUploadOrder(raw.imageUploadOrder, `${label}的图片上传渠道顺序`),
       regex,
       messageCache: {
         enable: readBoolean(messageCache.enable, `${label}的消息缓存开关`, defaults.messageCache.enable),

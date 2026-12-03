@@ -1,5 +1,7 @@
 import { fileToUrl, fileToUrlHandlerKey, handler } from 'node-karin'
 import { DATA_URL_BASE64_RE, DEFAULT_FILENAME, HTTP_URL_RE, QQBOT_MEDIA_RE } from '@/core/constants'
+import { DEFAULT_IMAGE_UPLOAD_ORDER, type ImageUploadChannel } from '@/types/config'
+import { normalizeImageUploadOrder } from '@/utils/config'
 import { getImageSize } from '@/utils/common'
 import type { ElementTypes } from 'node-karin'
 import type { AdapterQQBot } from './base'
@@ -43,13 +45,11 @@ export interface FileToUrlExtra {
   /**
    * 是否允许适配器内置的 fileToUrl 处理器接手。
    *
-   * 发送链路会先传 false，让用户处理器和 QQ 素材管理依次尝试；两者都失败后
-   * 再传 true 调用内置图床。用户处理器可以忽略该字段。
+   * 外部图床阶段传 false 让内置处理器主动放行；内置图床阶段传 true（或直调内置上传）。
+   * 用户处理器可以忽略该字段。
    */
   allowBuiltinFileToUrl?: boolean
 }
-
-/** HTTP(S) 资源已经是可直接传给 QQ 平台的公网地址。 */
 
 /**
  * 把带 MIME 头的完整 data URL（`data:image/png;base64,...`）归一为 Karin 标准
@@ -91,7 +91,7 @@ export const normalizeMediaElements = (elements: Array<ElementTypes>): Array<Ele
 export interface PreferredMediaSource {
   /** 交给后续 markdown 或富媒体上传的来源。 */
   source: string
-  /** 来源是原始 HTTP URL、fileToUrl 结果，还是 QQ 上传兜底。 */
+  /** 来源是原始 HTTP URL、fileToUrl 结果、素材管理，还是 QQ 上传兜底。 */
   via: 'public-url' | 'file-to-url' | 'qqbot-media' | 'fallback'
   /**
    * fileToUrl 处理器顺带返回的图片宽高。
@@ -116,11 +116,42 @@ export const hasFileToUrlHandler = (): boolean => handler.has(fileToUrlHandlerKe
 export const isHttpMediaSource = (source: string): boolean => HTTP_URL_RE.test(source)
 
 /**
+ * 直接使用当前机器人的 QQ 官方分片上传充当临时图床。
+ */
+export const uploadWithBuiltinMedia = async (
+  bot: AdapterQQBot,
+  origin: UploadOrigin,
+  type: MediaType,
+  file: string | Buffer | Uint8Array,
+  filename?: string
+): Promise<{ url: string; width?: number; height?: number }> => {
+  const uploadSource = typeof file === 'string' ? file : `base64://${Buffer.from(file).toString('base64')}`
+  const { url, response } = await bot.super.media.uploadForUrl(origin.scene, origin.peer, type, uploadSource, filename)
+  bot.logger('debug', `[内置图床] 已取得直链，有效期 ${response.ttl}s`)
+  if (type !== 'image') return { url }
+
+  /** Markdown 图片必须携带宽高，否则 QQ 客户端会使用极小的默认尺寸。 */
+  const { width, height } = await getImageSize(file)
+  return { url, width, height }
+}
+
+/**
+ * 读取当前机器人配置的图片上传渠道优先级；未配置或测试桩缺失 cfg 时回退默认顺序。
+ */
+const readBotImageUploadOrder = (ctx: AdapterQQBot): ImageUploadChannel[] => {
+  try {
+    return normalizeImageUploadOrder(ctx.cfg?.imageUploadOrder)
+  } catch {
+    return [...DEFAULT_IMAGE_UPLOAD_ORDER]
+  }
+}
+
+/**
  * 解析本地 / Base64 富媒体来源。
  *
- * 优先级为：用户自己的 `fileToUrl` 处理器 -> Markdown 图片素材管理 ->
- * 适配器内置 fileToUrl 图床 -> QQ 富媒体上传兜底。内置图床只在前两步都失败后
- * 才被允许接手，避免临时直链抢占 `qqbot-media://`；视频 / 语音仍可由内置图床取直链。
+ * 图片按当前机器人的 `imageUploadOrder` 配置依次尝试（默认顺序为：用户 `fileToUrl`
+ * 处理器 -> QQ 官方素材管理 -> 适配器内置分片图床 -> QQ 富媒体上传兜底）；
+ * 视频 / 语音 / 文件保持原有的 `fileToUrl` -> QQ 富媒体上传兜底策略。
  *
  * @param ctx 适配器实例，用于记录降级日志并标明执行发送的 bot。
  * @param type 富媒体类型。
@@ -140,6 +171,9 @@ export const resolvePreferredMediaSource = async (
 ): Promise<PreferredMediaSource> => {
   const normalized = normalizeMediaSource(source)
   if (isHttpMediaSource(normalized) || QQBOT_MEDIA_RE.test(normalized)) {
+    if (type === 'image') {
+      ctx.logger('info', '[图片上传] 选择 public-url（已有可用图片地址，跳过渠道排序）')
+    }
     return { source: normalized, via: 'public-url' }
   }
 
@@ -154,9 +188,6 @@ export const resolvePreferredMediaSource = async (
 
   /**
    * 调用 fileToUrl 链。
-   *
-   * 第一次传 `allowBuiltinFileToUrl: false`，内置处理器会主动放行；素材管理
-   * 失败后再传 true，允许内置图床接手。用户自己的处理器在两轮中都可以响应。
    */
   const tryFileToUrl = async (
     allowBuiltinFileToUrl: boolean
@@ -178,38 +209,102 @@ export const resolvePreferredMediaSource = async (
   }
 
   /**
-   * 图片要进入 Markdown 时，如果用户图床不可用，优先使用官方素材管理。
-   * 该接口返回的 `qqbot-media://` 可以直接写进 Markdown，且不依赖公网 URL。
+   * 图片要进入 Markdown 时，使用官方素材管理上传并返回 `qqbot-media://`。
    */
-  const tryQQBotMedia = async (): Promise<PreferredMediaSource | undefined> => {
-    if (type !== 'image' || purpose !== 'markdown') return undefined
+  const tryQQBotMedia = async (): Promise<{ preferred?: PreferredMediaSource; error?: unknown }> => {
+    if (type !== 'image' || purpose !== 'markdown' || typeof ctx.super?.mediaImages?.upload !== 'function') return {}
 
     try {
       const size = await getImageSize(normalized).catch(() => undefined)
       const uploaded = await ctx.super.mediaImages.upload(normalized, filename)
-      ctx.logger('debug', `[sendQQ] 素材管理上传成功，ttl=${uploaded.ttl}s: ${uploaded.url}`)
-      return { source: uploaded.url, via: 'qqbot-media', size }
+      ctx.logger('debug', `[sendQQ] 素材管理上传成功，ttl=${uploaded.ttl}s`)
+      return { preferred: { source: uploaded.url, via: 'qqbot-media', size } }
     } catch (err) {
-      ctx.logger('debug', `[sendQQ] ${type} 素材管理上传失败，继续尝试内置图床:`, err)
-      return undefined
+      ctx.logger('debug', `[sendQQ] ${type} 素材管理上传失败，继续尝试下一渠道:`, err)
+      return { error: err }
     }
   }
 
-  const userStage = await tryFileToUrl(false)
-  if (userStage.result) return toPreferred(userStage.result)
+  /**
+   * 内置分片图床：仅在 markdown 用途且有会话归属（单聊/群聊）时可用。
+   * 优先直调当前 bot 的分片上传接口，避免排在后面的用户处理器误抢占；
+   * 若测试或特殊环境下未挂载 media.uploadForUrl，则回退走 fileToUrl(true) 处理器链。
+   */
+  const tryBuiltinImage = async (): Promise<{
+    result?: { url: string; width?: number; height?: number }
+    error?: unknown
+  }> => {
+    if (purpose !== 'markdown' || !origin) return {}
 
-  const material = await tryQQBotMedia()
-  if (material) return material
+    if (typeof ctx.super?.media?.uploadForUrl === 'function') {
+      try {
+        const result = await uploadWithBuiltinMedia(ctx, origin, 'image', normalized, filename)
+        return { result }
+      } catch (err) {
+        ctx.logger('debug', `[内置图床] 取直链失败，继续尝试下一渠道:`, err)
+        return { error: err }
+      }
+    }
 
-  const builtinStage = await tryFileToUrl(true)
-  if (builtinStage.result) return toPreferred(builtinStage.result)
-
-  const failure = builtinStage.error || userStage.error
-  if (failure) {
-    ctx.logger('warn', `[sendQQ] ${type} 转 URL 失败，改用 QQ 上传兜底:`, failure)
-  } else {
-    ctx.logger('debug', `[sendQQ] 没有 fileToUrl 处理器接手 ${type}，改用 QQ 上传兜底`)
+    return tryFileToUrl(true)
   }
 
-  return { source: normalized, via: 'fallback' }
+  if (type !== 'image') {
+    const userStage = await tryFileToUrl(false)
+    if (userStage.result) return toPreferred(userStage.result)
+
+    const builtinStage = await tryFileToUrl(true)
+    if (builtinStage.result) return toPreferred(builtinStage.result)
+
+    const failure = builtinStage.error || userStage.error
+    if (failure) {
+      ctx.logger('warn', `[sendQQ] ${type} 转 URL 失败，改用 QQ 上传兜底:`, failure)
+    } else {
+      ctx.logger('debug', `[sendQQ] 没有 fileToUrl 处理器接手 ${type}，改用 QQ 上传兜底`)
+    }
+    return { source: normalized, via: 'fallback' }
+  }
+
+  const order = readBotImageUploadOrder(ctx)
+  const selectImageSource = (channel: ImageUploadChannel, resolved: PreferredMediaSource): PreferredMediaSource => {
+    ctx.logger('info', `[图片上传] 选择 ${channel}（配置顺序 ${order.join(' > ')}）`)
+    return resolved
+  }
+  let lastError: unknown
+
+  for (const channel of order) {
+    switch (channel) {
+      case 'external': {
+        const stage = await tryFileToUrl(false)
+        if (stage.result) return selectImageSource(channel, toPreferred(stage.result))
+        if (stage.error) lastError = stage.error
+        break
+      }
+      case 'qqbot-media': {
+        const stage = await tryQQBotMedia()
+        if (stage.preferred) return selectImageSource(channel, stage.preferred)
+        if (stage.error) lastError = stage.error
+        break
+      }
+      case 'builtin': {
+        const stage = await tryBuiltinImage()
+        if (stage.result) return selectImageSource(channel, toPreferred(stage.result))
+        if (stage.error) lastError = stage.error
+        break
+      }
+      case 'fallback': {
+        if (lastError) {
+          ctx.logger('warn', `[sendQQ] ${type} 转 URL 失败，改用 QQ 上传兜底:`, lastError)
+        }
+        return selectImageSource(channel, { source: normalized, via: 'fallback' })
+      }
+    }
+  }
+
+  if (lastError) {
+    ctx.logger('warn', `[sendQQ] ${type} 转 URL 失败，改用 QQ 上传兜底:`, lastError)
+  } else {
+    ctx.logger('debug', `[sendQQ] 没有可用图片 URL 渠道接手，改用 QQ 上传兜底`)
+  }
+  return selectImageSource('fallback', { source: normalized, via: 'fallback' })
 }

@@ -89,6 +89,19 @@ describe('formatConfig', () => {
     expect(migrated.messageCache.maxRows).toBe(1000)
   })
 
+  it('默认补齐并规范化 imageUploadOrder', () => {
+    const [migrated] = mod.formatConfig([legacyItem] as unknown as Config)
+    expect(migrated.imageUploadOrder).toEqual(['external', 'qqbot-media', 'builtin', 'fallback'])
+
+    const [custom] = mod.formatConfig([
+      {
+        ...legacyItem,
+        imageUploadOrder: ['builtin', 'builtin', 'invalid', 'fallback'],
+      },
+    ] as unknown as Config)
+    expect(custom.imageUploadOrder).toEqual(['builtin', 'fallback', 'external', 'qqbot-media'])
+  })
+
   it('对已迁移的配置幂等', () => {
     const once = mod.formatConfig([legacyItem] as unknown as Config)
     const twice = mod.formatConfig(once)
