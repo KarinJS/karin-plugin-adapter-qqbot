@@ -46,6 +46,8 @@ export interface Grouping<T extends 'qq' | 'guild'> {
   cards: MessageCard[]
   /** 显式引用回复；QQ 群聊/单聊发送前会把 API 消息 ID 映射为 msg_idx/REFIDX */
   reply: { messageId: string }
+  /** 是否包含 QQ 群聊单人 @；官方要求此标签使用 Markdown 消息发送。 */
+  hasUserAt: boolean
   /** 被动消息 */
   pasmsg: PassiveInfo
   /** 频道场景 face 转 `<emoji:id>` 写入 text；这里仅记录用作 debug */
@@ -83,6 +85,7 @@ export const createGrouping = <T extends 'qq' | 'guild'>(): Grouping<T> => ({
   media: [],
   cards: [],
   reply: { messageId: '' },
+  hasUserAt: false,
   pasmsg: {
     type: 'msg',
     id: '',
@@ -121,6 +124,7 @@ export const groupElements = <T extends 'qq' | 'guild'>(
         if (v.targetId === 'all') {
           g.text.push('<qqbot-at-everyone />')
         } else {
+          g.hasUserAt = true
           g.text.push(`<qqbot-at-user id="${v.targetId}" />`)
         }
         break

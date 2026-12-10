@@ -239,7 +239,7 @@ const appendExplicitMarkdown = async (
  * 判断显式引用回复是否应降级为普通文本消息。
  *
  * QQ 的 `message_reference` 对普通文本最稳定；markdown 带引用在客户端渲染上存在兼容问题。
- * 因此只有纯文本显式引用回复会走 msg_type=0，图片、按钮、keyboard、markdown 段仍走原通道。
+ * 纯文本显式引用回复会走 msg_type=0；群聊单人 @ 仅支持 Markdown，因此也保留在原通道。
  *
  * @param grouping 已归类的消息段。
  * @returns 是否使用普通文本发送主消息。
@@ -250,6 +250,7 @@ const shouldUseTextForReference = (grouping: Grouping<'qq'>): boolean => {
     !grouping.qqImages.length &&
     !grouping.buttons.length &&
     !grouping.keyboards.length &&
+    !grouping.hasUserAt &&
     !grouping.markdowns.length
   )
 }

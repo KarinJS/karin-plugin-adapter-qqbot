@@ -112,6 +112,23 @@ describe('image upload channel selection', () => {
 })
 
 describe('official message request contracts', () => {
+  it('keeps a group user mention in Markdown when the message also has an explicit reference', async () => {
+    const { bot, requests } = await createBot(() => ({ id: 'sent-message', timestamp: 1794902400 }))
+    const { karin, segment } = await import('node-karin')
+
+    await bot.sendMsg(karin.contactGroup('group-openid'), [
+      segment.reply('REFIDX_source-message'),
+      segment.at('member-openid'),
+      segment.text('本次选集已超时，请重新发送原链接'),
+    ])
+
+    expect(requests[0].body).toEqual({
+      msg_type: 2,
+      markdown: { content: '<qqbot-at-user id="member-openid" />本次选集已超时，请重新发送原链接' },
+      message_reference: { message_id: 'REFIDX_source-message' },
+    })
+  })
+
   it('keeps the wakeup flag in C2C messages and strips it from group messages without changing the caller payload', async () => {
     const { bot, requests } = await createBot(() => ({ id: 'sent-message', timestamp: 1794902400 }))
     const body = { ...bot.super.qq.text('召回消息'), is_wakeup: true }
