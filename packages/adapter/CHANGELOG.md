@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.7.1](https://github.com/KarinJS/karin-plugin-adapter-qqbot/compare/adapter-qqbot-v3.7.0...adapter-qqbot-v3.7.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* 修复群聊引用回复中的用户 @ ([0d9522f](https://github.com/KarinJS/karin-plugin-adapter-qqbot/commit/0d9522ffca1f1904ed2ea6a80f00b6fc5dcb2d26))
+
 ## [3.7.0](https://github.com/KarinJS/karin-plugin-adapter-qqbot/compare/adapter-qqbot-v3.6.0...adapter-qqbot-v3.7.0) (2026-12-03)
 
 
