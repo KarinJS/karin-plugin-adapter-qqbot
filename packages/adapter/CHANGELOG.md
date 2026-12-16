@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.8.0](https://github.com/KarinJS/karin-plugin-adapter-qqbot/compare/adapter-qqbot-v3.7.1...adapter-qqbot-v3.8.0) (2026-12-16)
+
+
+### Features
+
+* 同步 QQ Bot API v1.55.0 群组特性 ([2a2354a](https://github.com/KarinJS/karin-plugin-adapter-qqbot/commit/2a2354abb93bd39c02ea426e4fd3010aa426bb2c))
+
 ## [3.7.1](https://github.com/KarinJS/karin-plugin-adapter-qqbot/compare/adapter-qqbot-v3.7.0...adapter-qqbot-v3.7.1) (2026-12-10)
 
 
