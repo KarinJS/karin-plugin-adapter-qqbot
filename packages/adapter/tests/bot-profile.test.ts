@@ -161,7 +161,7 @@ describe('API 1.50.0 user profiles', () => {
   })
 
   it('keeps official group extensions in the native API and the standard method within Karin fields', async () => {
-    const { bot } = await createBot(() => ({
+    const groupInfo = {
       group_openid: 'group-openid',
       group_name: '读书分享会',
       group_finger_memo: '每周共读一本好书',
@@ -169,24 +169,43 @@ describe('API 1.50.0 user profiles', () => {
       group_tags: ['阅读', '文学'],
       group_member_num: 256,
       union_group_openid: 'union-group',
-    }))
+      owner_openid: 'owner-openid',
+      owner_union_openid: 'union-owner',
+    }
+    const { bot, requests } = await createBot((request) => {
+      if (request.url.endsWith('/info')) return groupInfo
+      return {
+        members: [
+          { member_openid: 'admin-openid', username: '群管理员', member_role: 'admin' },
+          { member_openid: 'member-openid', username: '普通成员', member_role: 'member' },
+        ],
+        next_cursor: '',
+      }
+    })
 
     await expect(bot.super.groups.getGroupInfo('group-openid')).resolves.toMatchObject({
       union_group_openid: 'union-group',
       group_class_text: '文化',
       group_tags: ['阅读', '文学'],
+      owner_openid: 'owner-openid',
+      owner_union_openid: 'union-owner',
     })
     await expect(bot.getGroupInfo('group-openid')).resolves.toEqual({
       groupId: 'group-openid',
       groupName: '读书分享会',
       groupDesc: '每周共读一本好书',
       memberCount: 256,
-      owner: '',
+      owner: 'owner-openid',
       groupRemark: '',
-      admins: [],
+      admins: [{ userId: 'admin-openid', name: '群管理员', role: 'admin' }],
       maxMemberCount: 0,
       avatar: 'https://p.qlogo.cn/gh/group-openid/group-openid/100',
     })
+    expect(requests.map(({ url }) => url)).toEqual([
+      '/v2/groups/group-openid/info',
+      '/v2/groups/group-openid/info',
+      '/v2/groups/group-openid/members',
+    ])
   })
 
   it('keeps member union IDs in the native response and returns Karin member fields from the bot', async () => {

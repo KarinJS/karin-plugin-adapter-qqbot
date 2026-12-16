@@ -614,9 +614,10 @@ export class AdapterQQBot extends AdapterBase implements AdapterType {
   /**
    * 获取群信息
    *
-   * QQ 群走官方 `GET /v2/groups/{group_openid}/info`（白名单接口）；传入的是频道
-   * ID 时退回 `GET /guilds/{guild_id}`，这样频道场景下的插件调用也能拿到名称和
-   * 人数。两者都不可用（如白名单未开通返回 11253）时降级为空结构并告警。
+   * QQ 群组合官方群资料、全量成员列表和群头像，映射为 Karin 的 `GroupInfo`。
+   * 群主取 `owner_openid`，管理员由成员列表中的 `member_role` 筛选。成员列表
+   * 查询失败时会沿用已获取的部分成员。传入频道 ID 时使用 `GET /guilds/{guild_id}`
+   * 回退；资料接口不可用（如白名单未开通返回 11253）且频道查询也失败时，返回空结构并告警。
    *
    * @param _groupId 群 openid 或频道 ID。
    */
@@ -635,12 +636,17 @@ export class AdapterQQBot extends AdapterBase implements AdapterType {
 
     try {
       const info = await this.super.groups.getGroupInfo(_groupId)
+      const [members, avatar] = await Promise.all([this.getGroupMemberList(_groupId), this.getGroupAvatarUrl(_groupId)])
       return {
         ...empty,
         groupName: info.group_name || '',
+        owner: info.owner_openid || '',
+        admins: members
+          .filter((member) => member.role === 'admin')
+          .map((member) => ({ userId: member.userId, name: member.nick || '', role: 'admin' })),
         memberCount: info.group_member_num ?? 0,
         groupDesc: info.group_finger_memo || '',
-        avatar: await this.getGroupAvatarUrl(_groupId),
+        avatar,
       }
     } catch (err) {
       const guild = await this.super.guilds.getGuild(_groupId).catch(() => null)

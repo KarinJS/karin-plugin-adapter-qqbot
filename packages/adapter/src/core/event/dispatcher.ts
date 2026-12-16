@@ -6,8 +6,12 @@ import {
   onGroupDelRobot,
   onGroupMemberAdd,
   onGroupMemberRemove,
+  onGroupMemberRoleChange,
   onGroupMsgReceive,
   onGroupMsgReject,
+  onGroupBotProactiveMsgChange,
+  onGroupBotRecvScopeChange,
+  onGroupBotPermissionChange,
   onFriendAdd,
   onFriendDel,
   onC2CMsgReceive,
@@ -32,8 +36,12 @@ const eventLabel: Record<string, string> = {
   [EventEnum.GROUP_DEL_ROBOT]: '机器人退群',
   [EventEnum.GROUP_MEMBER_ADD]: '群成员加入',
   [EventEnum.GROUP_MEMBER_REMOVE]: '群成员退出',
+  [EventEnum.GROUP_MEMBER_ROLE_CHANGE]: '机器人群内角色变更',
   [EventEnum.GROUP_MSG_RECEIVE]: '群聊开启通知',
   [EventEnum.GROUP_MSG_REJECT]: '群聊关闭通知',
+  [EventEnum.GROUP_BOT_PROACTIVE_MSG_CHANGE]: '机器人主动消息开关变更',
+  [EventEnum.GROUP_BOT_RECV_SCOPE_CHANGE]: '机器人接收消息范围变更',
+  [EventEnum.GROUP_BOT_PERMISSION_CHANGE]: '机器人管理员权限变更',
   [EventEnum.FRIEND_ADD]: '添加好友',
   [EventEnum.FRIEND_DEL]: '删除好友',
   [EventEnum.C2C_MSG_RECEIVE]: '单聊开启通知',
@@ -86,11 +94,23 @@ export const dispatch = (client: AdapterQQBot, ev: Event): void => {
     case EventEnum.GROUP_MEMBER_REMOVE:
       onGroupMemberRemove(client, ev)
       return
+    case EventEnum.GROUP_MEMBER_ROLE_CHANGE:
+      onGroupMemberRoleChange(client, ev)
+      return
     case EventEnum.GROUP_MSG_RECEIVE:
       onGroupMsgReceive(client, ev)
       return
     case EventEnum.GROUP_MSG_REJECT:
       onGroupMsgReject(client, ev)
+      return
+    case EventEnum.GROUP_BOT_PROACTIVE_MSG_CHANGE:
+      onGroupBotProactiveMsgChange(client, ev)
+      return
+    case EventEnum.GROUP_BOT_RECV_SCOPE_CHANGE:
+      onGroupBotRecvScopeChange(client, ev)
+      return
+    case EventEnum.GROUP_BOT_PERMISSION_CHANGE:
+      onGroupBotPermissionChange(client, ev)
       return
     case EventEnum.FRIEND_ADD:
       onFriendAdd(client, ev)

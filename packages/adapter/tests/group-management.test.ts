@@ -28,6 +28,45 @@ const blacklist = {
   body: { op: 'add', member_openids: ['member-openid'] },
 }
 
+describe('group announcement API', () => {
+  it('requests one cursor page and caps the page size at the documented maximum', async () => {
+    const response = {
+      announces: [
+        {
+          content: '公告内容',
+          publish_time: '2026-12-03T16:31:08+08:00',
+          pinned: true,
+          publisher_openid: 'publisher-openid',
+          publisher_name: '发布者',
+          read_count: 2,
+          images: ['https://example.com/announcement.png'],
+          type: 'announcement' as const,
+        },
+      ],
+      next_cursor: 'next-page',
+    }
+    const { bot, requests } = await createBot(() => response)
+
+    await expect(
+      bot.super.groups.getGroupAnnouncementList('group-openid', { cursor: 'current-page', limit: 80 })
+    ).resolves.toEqual(response)
+    expect(requests).toEqual([
+      {
+        method: 'get',
+        url: '/v2/groups/group-openid/announces?cursor=current-page&limit=50',
+      },
+    ])
+  })
+
+  it('uses the official default page size when no limit is provided', async () => {
+    const { bot, requests } = await createBot(() => ({ announces: [], next_cursor: '' }))
+
+    await bot.super.groups.getGroupAnnouncementList('group-openid')
+
+    expect(requests).toEqual([{ method: 'get', url: '/v2/groups/group-openid/announces' }])
+  })
+})
+
 describe('API 1.50.0 group member removal', () => {
   it('omits the expiry field when the standard mute method removes a mute', async () => {
     const { bot, requests } = await createBot(() => ({}))

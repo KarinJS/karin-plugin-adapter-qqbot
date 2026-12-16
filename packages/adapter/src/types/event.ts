@@ -1,4 +1,5 @@
 import { Opcode } from './opcode'
+import type { BotPermissionItem, GroupBotPermission } from '@/core/api/types'
 
 /**
  * 富媒体内容类型（附件 MIME 类型）
@@ -63,6 +64,8 @@ export const enum EventEnum {
   GROUP_MEMBER_ADD = 'GROUP_MEMBER_ADD',
   /** 群成员退出或被移出（GROUP_AND_C2C_EVENT 1<<25） */
   GROUP_MEMBER_REMOVE = 'GROUP_MEMBER_REMOVE',
+  /** 机器人在群内的角色变更（GROUP_AND_C2C_EVENT 1<<25） */
+  GROUP_MEMBER_ROLE_CHANGE = 'GROUP_MEMBER_ROLE_CHANGE',
   /** 用户添加机器人（GROUP_AND_C2C_EVENT 1<<25） */
   FRIEND_ADD = 'FRIEND_ADD',
   /** 用户删除机器人（GROUP_AND_C2C_EVENT 1<<25） */
@@ -79,6 +82,12 @@ export const enum EventEnum {
   GROUP_MSG_REJECT = 'GROUP_MSG_REJECT',
   /** 群管理员在机器人资料页开启通知（GROUP_AND_C2C_EVENT 1<<25） */
   GROUP_MSG_RECEIVE = 'GROUP_MSG_RECEIVE',
+  /** 机器人主动消息开关变更（GROUP_AND_C2C_EVENT 1<<25） */
+  GROUP_BOT_PROACTIVE_MSG_CHANGE = 'GROUP_BOT_PROACTIVE_MSG_CHANGE',
+  /** 机器人接收消息范围变更（GROUP_AND_C2C_EVENT 1<<25） */
+  GROUP_BOT_RECV_SCOPE_CHANGE = 'GROUP_BOT_RECV_SCOPE_CHANGE',
+  /** 机器人管理员权限变更（GROUP_AND_C2C_EVENT 1<<25） */
+  GROUP_BOT_PERMISSION_CHANGE = 'GROUP_BOT_PERMISSION_CHANGE',
   /** 互动事件：按钮点击、快捷菜单、消息反馈、授权等（INTERACTION 1<<26） */
   INTERACTION_CREATE = 'INTERACTION_CREATE',
   /** 消息审核通过（MESSAGE_AUDIT 1<<27） */
@@ -595,6 +604,65 @@ export interface GroupMsgReceiveEvent extends BaseEvent {
   }
 }
 
+/** 机器人在群内的成员角色变更。 */
+export interface GroupMemberRoleChangeEvent extends BaseEvent {
+  t: EventEnum.GROUP_MEMBER_ROLE_CHANGE
+  id: string
+  d: {
+    timestamp: number
+    group_openid: string
+    member_openid: string
+    op_member_openid: string
+    member_role: 'member' | 'admin' | 'owner'
+    previous_member_role: 'member' | 'admin' | 'owner'
+    admin_permissions: BotPermissionItem[]
+  }
+}
+
+/** 机器人群内主动消息权限变更。 */
+export interface GroupBotProactiveMsgChangeEvent extends BaseEvent {
+  t: EventEnum.GROUP_BOT_PROACTIVE_MSG_CHANGE
+  id: string
+  d: {
+    timestamp: number
+    group_openid: string
+    bot_openid: string
+    op_member_openid: string
+    allow_proactive_msg: boolean
+    previous_allow_proactive_msg: boolean
+  }
+}
+
+/** 机器人群内消息接收范围变更。 */
+export interface GroupBotRecvScopeChangeEvent extends BaseEvent {
+  t: EventEnum.GROUP_BOT_RECV_SCOPE_CHANGE
+  id: string
+  d: {
+    timestamp: number
+    group_openid: string
+    bot_openid: string
+    op_member_openid: string
+    recv_msg_setting: 'all' | 'only_mention' | 'mention_and_context'
+    previous_recv_msg_setting: 'all' | 'only_mention' | 'mention_and_context'
+  }
+}
+
+/** 机器人管理员权限项变更。 */
+export interface GroupBotPermissionChangeEvent extends BaseEvent {
+  t: EventEnum.GROUP_BOT_PERMISSION_CHANGE
+  id: string
+  d: {
+    timestamp: number
+    group_openid: string
+    bot_openid: string
+    op_member_openid: string
+    changes: Array<{
+      permission: GroupBotPermission
+      enabled: boolean
+    }>
+  }
+}
+
 /**
  * 用户添加好友
  *
@@ -917,8 +985,12 @@ export type Event =
   | GroupDelRobotEvent
   | GroupMemberAddEvent
   | GroupMemberRemoveEvent
+  | GroupMemberRoleChangeEvent
   | GroupMsgRejectEvent
   | GroupMsgReceiveEvent
+  | GroupBotProactiveMsgChangeEvent
+  | GroupBotRecvScopeChangeEvent
+  | GroupBotPermissionChangeEvent
   | FriendAddEvent
   | FriendDelEvent
   | C2CMsgRejectEvent

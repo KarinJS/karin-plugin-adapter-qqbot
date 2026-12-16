@@ -3,6 +3,8 @@ import { MAX_GROUP_CURSOR_LIMIT } from '@/core/constants'
 import type {
   QQGroupInfoResponse,
   GroupBotStateResponse,
+  GetGroupAnnouncementListParams,
+  GetGroupAnnouncementListResponse,
   QQGroupMemberResponse,
   GetGroupMuteSettingResponse,
   GetJoinRequestListParams,
@@ -29,6 +31,7 @@ import type {
 export class GroupsApi extends Http {
   /**
    * 获取群基础信息
+   * 官方限频为每个 appid 30 QPS
    * @param groupOpenid 群 openid
    */
   getGroupInfo(groupOpenid: string): Promise<QQGroupInfoResponse> {
@@ -36,11 +39,30 @@ export class GroupsApi extends Http {
   }
 
   /**
-   * 获取机器人在群内的状态（角色、入群时间、主动消息开关等）
+   * 获取机器人在群内的状态（角色、入群时间、消息设置及管理员权限）
+   * 官方限频为 30 QPM
    * @param groupOpenid 群 openid
    */
   getBotState(groupOpenid: string): Promise<GroupBotStateResponse> {
     return this.get(`/v2/groups/${groupOpenid}/bot_state`)
+  }
+
+  /**
+   * 分页查询群公告与入群须知
+   *
+   * 官方限频为 30 QPS
+   * @param groupOpenid 群 openid
+   * @param params 分页参数，limit 默认 10、最大 50
+   */
+  getGroupAnnouncementList(
+    groupOpenid: string,
+    params: GetGroupAnnouncementListParams = {}
+  ): Promise<GetGroupAnnouncementListResponse> {
+    const query = new URLSearchParams()
+    if (params.cursor) query.set('cursor', params.cursor)
+    if (params.limit !== undefined) query.set('limit', String(Math.min(params.limit, MAX_GROUP_CURSOR_LIMIT)))
+    const search = query.toString()
+    return this.get('/v2/groups/' + groupOpenid + '/announces' + (search ? '?' + search : ''))
   }
 
   /**

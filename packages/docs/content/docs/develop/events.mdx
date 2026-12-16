@@ -26,13 +26,14 @@ description: 官方事件到 Karin 事件的映射。
 
 | 官方事件              | Karin 事件                 |
 | --------------------- | -------------------------- |
-| `GROUP_ADD_ROBOT`     | `notice.groupMemberAdd`    |
-| `GROUP_DEL_ROBOT`     | `notice.groupMemberRemove` |
-| `GROUP_MEMBER_ADD`    | `notice.groupMemberAdd`    |
-| `GROUP_MEMBER_REMOVE` | `notice.groupMemberRemove` |
-| `FRIEND_ADD`          | `notice.friendIncrease`    |
-| `FRIEND_DEL`          | `notice.friendDecrease`    |
-| `GROUP_JOIN_REQUEST`  | `request.groupApply`       |
+| `GROUP_ADD_ROBOT`         | `notice.groupMemberAdd`    |
+| `GROUP_DEL_ROBOT`         | `notice.groupMemberRemove` |
+| `GROUP_MEMBER_ADD`        | `notice.groupMemberAdd`    |
+| `GROUP_MEMBER_REMOVE`     | `notice.groupMemberRemove` |
+| `GROUP_MEMBER_ROLE_CHANGE` | `notice.groupAdminChanged` |
+| `FRIEND_ADD`              | `notice.friendIncrease`    |
+| `FRIEND_DEL`              | `notice.friendDecrease`    |
+| `GROUP_JOIN_REQUEST`      | `request.groupApply`       |
 
 群成员进退群只有成员 openid，官方没有操作人。适配器把 `operatorId` 留空，并用 `type: 'approve'` 或 `'leave'` 补齐。这两个事件不能当被动回复的 `event_id`，回复按普通消息发送。
 
@@ -50,7 +51,9 @@ export const approveJoin = karin.accept('request.groupApply', async (e) => {
 
 历史申请不在缓存里，用 `bot.super.groups.getJoinRequestList()` 拿 `join_request_id`，再调用 `approvalJoinRequest()`。
 
-`GROUP_MSG_RECEIVE`、`GROUP_MSG_REJECT`、`C2C_MSG_RECEIVE`、`C2C_MSG_REJECT` 只写日志。
+`GROUP_MEMBER_ROLE_CHANGE` 的 `member_openid` 指角色发生变更的机器人，原角色和权限快照保留在 `e.rawEvent.d`。
+
+`GROUP_MSG_RECEIVE`、`GROUP_MSG_REJECT`、`C2C_MSG_RECEIVE`、`C2C_MSG_REJECT`、`GROUP_BOT_PROACTIVE_MSG_CHANGE`、`GROUP_BOT_RECV_SCOPE_CHANGE`、`GROUP_BOT_PERMISSION_CHANGE` 只写日志。
 
 ## 互动与连接
 

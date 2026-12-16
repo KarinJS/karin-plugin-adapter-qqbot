@@ -508,6 +508,19 @@ export interface QQGroupInfoResponse {
   group_member_num?: number
   /** 绑定第三方应用时提供的跨应用群标识。 */
   union_group_openid?: string
+  /** 群主 openid。 */
+  owner_openid?: string
+  /** 群主在应用 / 开放平台下的统一标识（如有）。 */
+  owner_union_openid?: string
+}
+
+/** 机器人管理员权限项。 */
+export type GroupBotPermission = 'remove_member' | 'recall_others_message' | 'at_all_members'
+
+/** 群主对机器人管理员权限项的授权状态。 */
+export interface BotPermissionItem {
+  permission: GroupBotPermission
+  group_authorized: boolean
 }
 
 /** 获取机器人群内状态接口响应（GET /v2/groups/{group_openid}/bot_state，白名单接口） */
@@ -519,9 +532,42 @@ export interface GroupBotStateResponse {
   /** 是否允许主动发消息 */
   allow_proactive_msg?: boolean
   /** 接收消息设置：all / only_mention / mention_and_context */
-  recv_msg_setting?: string
+  recv_msg_setting?: 'all' | 'only_mention' | 'mention_and_context'
   /** 机器人在群内的角色：owner / admin / member */
   member_role?: 'owner' | 'admin' | 'member'
+  /** 机器人管理员权限项及群主授权状态。 */
+  admin_permissions?: BotPermissionItem[]
+}
+
+/** 查询群公告列表的分页参数。 */
+export interface GetGroupAnnouncementListParams {
+  /** 分页游标，首页省略或传空字符串。 */
+  cursor?: string
+  /** 单页数量，默认 10，最大 50。 */
+  limit?: number
+}
+
+/** 群公告或入群须知。 */
+export interface GroupAnnouncement {
+  content: string
+  /** RFC3339 发布时间。 */
+  publish_time: string
+  /** 入群须知的 pinned 恒为 false。 */
+  pinned: boolean
+  publisher_openid: string
+  publisher_name: string
+  /** 入群须知的 read_count 恒为 0。 */
+  read_count: number
+  images: string[]
+  type: 'announcement' | 'instruction'
+}
+
+/** 查询群公告列表响应。 */
+export interface GetGroupAnnouncementListResponse {
+  /** 公告与入群须知合并列表，按时间倒序。 */
+  announces: GroupAnnouncement[]
+  /** 空字符串表示没有更多数据。 */
+  next_cursor: string
 }
 
 /**

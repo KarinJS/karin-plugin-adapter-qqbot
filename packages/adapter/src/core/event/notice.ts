@@ -7,6 +7,7 @@ import {
   segment,
   createGroupMemberAddNotice,
   createGroupMemberDelNotice,
+  createGroupAdminChangedNotice,
   createFriendIncreaseNotice,
   createFriendDecreaseNotice,
   createGroupInviteRequest,
@@ -17,8 +18,12 @@ import type {
   GroupDelRobotEvent,
   GroupMemberAddEvent,
   GroupMemberRemoveEvent,
+  GroupMemberRoleChangeEvent,
   GroupMsgRejectEvent,
   GroupMsgReceiveEvent,
+  GroupBotProactiveMsgChangeEvent,
+  GroupBotRecvScopeChangeEvent,
+  GroupBotPermissionChangeEvent,
   FriendAddEvent,
   FriendDelEvent,
   C2CMsgRejectEvent,
@@ -134,6 +139,25 @@ export const onGroupMemberRemove = (client: AdapterQQBot, event: GroupMemberRemo
   })
 }
 
+/** 机器人在群内升任或卸任管理员。 */
+export const onGroupMemberRoleChange = (client: AdapterQQBot, event: GroupMemberRoleChangeEvent) => {
+  const groupId = event.d.group_openid
+  const memberId = event.d.member_openid
+  const contact = karin.contactGroup(groupId)
+  clearGroupMemberProfile(client, groupId, memberId)
+
+  createGroupAdminChangedNotice({
+    contact,
+    eventId: event.id,
+    sender: karin.groupSender(event.d.op_member_openid, 'unknown'),
+    srcReply: (elements) => client.sendMsg(contact, elements),
+    bot: client,
+    rawEvent: event,
+    time: event.d.timestamp,
+    content: { targetId: memberId, isAdmin: event.d.member_role === 'admin' },
+  })
+}
+
 /**
  * 群聊接受机器人主动消息
  * @param client 机器人实例
@@ -154,6 +178,37 @@ export const onGroupMsgReject = (client: AdapterQQBot, event: GroupMsgRejectEven
   const groupId = event.d.group_openid
   const userId = event.d.op_member_openid
   client.logger('mark', `群聊 ${groupId} 已拒绝机器人主动发送消息 操作人: ${userId}`)
+}
+
+/** 机器人群内主动消息开关变更。 */
+export const onGroupBotProactiveMsgChange = (client: AdapterQQBot, event: GroupBotProactiveMsgChangeEvent) => {
+  const state = event.d.allow_proactive_msg ? '已开启' : '已关闭'
+  client.logger(
+    'mark',
+    '群聊 ' + event.d.group_openid + ' 机器人主动消息权限' + state + ' 操作人: ' + event.d.op_member_openid
+  )
+}
+
+/** 机器人群内消息接收范围变更。 */
+export const onGroupBotRecvScopeChange = (client: AdapterQQBot, event: GroupBotRecvScopeChangeEvent) => {
+  client.logger(
+    'mark',
+    '群聊 ' +
+      event.d.group_openid +
+      ' 机器人接收消息范围变更为 ' +
+      event.d.recv_msg_setting +
+      ' 操作人: ' +
+      event.d.op_member_openid
+  )
+}
+
+/** 机器人群内管理员权限项变更。 */
+export const onGroupBotPermissionChange = (client: AdapterQQBot, event: GroupBotPermissionChangeEvent) => {
+  const changes = event.d.changes.map(({ permission, enabled }) => permission + '=' + enabled).join(', ')
+  client.logger(
+    'mark',
+    '群聊 ' + event.d.group_openid + ' 机器人管理员权限变更: ' + changes + ' 操作人: ' + event.d.op_member_openid
+  )
 }
 
 /**
