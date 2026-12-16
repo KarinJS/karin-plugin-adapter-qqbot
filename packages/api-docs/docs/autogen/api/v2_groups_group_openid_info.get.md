@@ -10,7 +10,7 @@
 |---|---|
 |HTTP URL|/v2/groups/{group\_openid}/info|
 |HTTP Method|GET|
-|接口频率限制|30 QPM|
+|接口频率限制|30 QPS|
 
 ## [#](#路径参数) 路径参数
 
@@ -41,6 +41,8 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/info
 |group\_tags|\[\]string|群标签列表|
 |group\_member\_num|integer|群成员人数|
 |union\_group\_openid|string|跨应用关联群openid，当绑定了3方应用时有效|
+|owner\_openid|string|群主 openid|
+|owner\_union\_openid|string|群主在应用/开放平台下的统一标识（如有）|
 
 ## [#](#响应示例) 响应示例
 
@@ -57,7 +59,9 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/info
     "文学",
     "成长"
   ],
-  "group_member_num": 256
+  "group_member_num": 256,
+  "owner_openid": "B5D2C8A1E4F6A2C8D0E2F4A6B8C0D2E4",
+  "owner_union_openid": "U_9F3A7C21B4D5E6F7A8B9C0D1E2F3A4B5"
 }
 ```
 
@@ -72,7 +76,9 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/info
 9  
 10  
 11  
-12
+12  
+13  
+14
 
 ### [#](#错误码) 错误码
 
@@ -80,7 +86,7 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/info
 |---|---|---|
 |11253|应用无接口访问权限|该接口仅白名单机器人可用，请联系平台运营申请权限|
 
-← [单聊消息接收关闭](/wiki/develop/api-v2/autogen/event/c2c_msg_reject.html) [获取机器人群内状态](/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_bot_state.get.html) →
+← [单聊消息接收关闭](/wiki/develop/api-v2/autogen/event/c2c_msg_reject.html) [查询群公告列表](/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.html) →
 
 手机QQ扫码
 ![开发者社区](https://guild-1251316161.cos.ap-guangzhou.myqcloud.com/miniapp/icons/qq_guild_developer_doc.png)

@@ -35,7 +35,7 @@
 4  
 5
 
-← [机器人退出群聊](/wiki/develop/api-v2/autogen/event/group_del_robot.html) [群聊消息接收关闭](/wiki/develop/api-v2/autogen/event/group_msg_reject.html) →
+← [机器人管理员权限变更](/wiki/develop/api-v2/autogen/event/group_bot_permission_change.html) [群聊消息接收关闭](/wiki/develop/api-v2/autogen/event/group_msg_reject.html) →
 
 手机QQ扫码
 ![开发者社区](https://guild-1251316161.cos.ap-guangzhou.myqcloud.com/miniapp/icons/qq_guild_developer_doc.png)
