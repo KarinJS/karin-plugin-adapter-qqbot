@@ -22,4 +22,6 @@ const bootstrap = async () => {
 bootstrap()
 
 export type { AdapterQQBot }
+export type { SendQQMsg, SendQQGroupMsg, SendQQStreamMessageRequest, SuggestPrompt } from '@/core/api/types'
+export { OpenAPIError } from '@/core/api/error'
 export { QQBotApi } from '@/core/api'

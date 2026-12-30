@@ -7,8 +7,6 @@ import {
   onGroupMemberAdd,
   onGroupMemberRemove,
   onGroupMemberRoleChange,
-  onGroupMsgReceive,
-  onGroupMsgReject,
   onGroupBotProactiveMsgChange,
   onGroupBotRecvScopeChange,
   onGroupBotPermissionChange,
@@ -98,11 +96,8 @@ export const dispatch = (client: AdapterQQBot, ev: Event): void => {
       onGroupMemberRoleChange(client, ev)
       return
     case EventEnum.GROUP_MSG_RECEIVE:
-      onGroupMsgReceive(client, ev)
-      return
     case EventEnum.GROUP_MSG_REJECT:
-      onGroupMsgReject(client, ev)
-      return
+      return client.logger('warn', `忽略已下线的历史事件 ${ev.t}，请改用 GROUP_BOT_RECV_SCOPE_CHANGE`)
     case EventEnum.GROUP_BOT_PROACTIVE_MSG_CHANGE:
       onGroupBotProactiveMsgChange(client, ev)
       return

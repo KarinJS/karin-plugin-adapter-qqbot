@@ -139,7 +139,7 @@ export const groupElements = <T extends 'qq' | 'guild'>(
         g.reply.messageId = v.messageId
         break
       case 'pasmsg':
-        if ((v as any).source === 'event') g.pasmsg.type = 'event'
+        g.pasmsg.type = v.source === 'event' ? 'event' : 'msg'
         g.pasmsg.id = v.id
         break
       case 'button':

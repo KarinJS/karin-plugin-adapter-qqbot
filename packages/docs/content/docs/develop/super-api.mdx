@@ -7,21 +7,21 @@ description: 通过 bot.super 调用 QQ 官方 OpenAPI。
 
 ## 模块
 
-| 模块           | 说明                                                   |
-| -------------- | ------------------------------------------------------ |
-| `request`      | 裸请求，调用还没封装的官方接口                         |
-| `messages`     | 发送、撤回、输入中状态、流式消息                       |
-| `media`        | 图片、视频、语音、文件上传                             |
-| `mediaImages`  | Markdown 素材图片，返回 `qqbot-media://`               |
-| `interaction`  | 按钮回调 ack                                           |
-| `meta`         | 机器人和用户信息、私信会话、网关、分享链接             |
-| `groups`       | 群信息、群公告、成员、禁言、黑名单、入群申请，大多是白名单接口 |
-| `guilds`       | 频道和子频道                                           |
-| `menu`         | 全局自定义菜单，只在单聊生效                           |
-| `panels`       | 指令面板                                               |
-| `joinApproval` | 入群自动审批策略                                       |
-| `qq`           | QQ 单聊 / 群聊请求体构造器                             |
-| `guild`        | 频道请求体构造器                                       |
+| 模块           | 说明                                         |
+| -------------- | -------------------------------------------- |
+| `request`      | 裸请求，调用还没封装的官方接口               |
+| `messages`     | 发送、撤回、输入中状态、流式消息             |
+| `media`        | 图片、视频、语音、文件上传                   |
+| `mediaImages`  | Markdown 素材图片，返回 `qqbot-media://`     |
+| `interaction`  | 按钮回调 ack                                 |
+| `meta`         | 机器人和用户信息、私信会话、网关、分享链接   |
+| `groups`       | 群信息、群公告、成员、禁言、黑名单、入群申请 |
+| `guilds`       | 频道和子频道                                 |
+| `menu`         | 全局自定义菜单，只在单聊生效                 |
+| `panels`       | 指令面板                                     |
+| `joinApproval` | 入群自动审批策略                             |
+| `qq`           | QQ 单聊 / 群聊请求体构造器                   |
+| `guild`        | 频道请求体构造器                             |
 
 字段和返回值以 TypeScript 类型和[官方接口文档](https://bot.q.qq.com/wiki/develop/api-v2/)为准。
 
@@ -79,9 +79,18 @@ const members = await bot.super.groups.getGroupMemberList(groupOpenid, { cursor 
 
 群公告接口 `getGroupAnnouncementList()` 返回公告和入群须知的合并列表，默认每页 10 条、最多 50 条，同样使用 `next_cursor` 翻页。
 
-官方限频为 `GET /v2/groups/{group_openid}/info` 每个 appid 30 QPS，`getBotState()` 30 QPM，`getGroupAnnouncementList()` 30 QPS。
+官方限频为 `GET /v2/groups/{group_openid}/info` 每个 appid 30 QPS，`getBotState()` 30 QPS，`getGroupAnnouncementList()` 30 QPS。群成员详情、列表和黑名单接口仍在内邀接入，`11253` 表示应用无接口访问权限。
 
 审批历史入群申请用 `bot.super.groups.approvalJoinRequest(groupOpenid, memberOpenid, { op: 'approve', join_request_id })`。
+
+## 已下线的频道接口
+
+以下 `bot.super.guilds` 方法已标记为 `@deprecated`，调用时直接抛错，不发送网络请求。`bot.super.request` 和 `bot.super.axios` 也会在发出请求前拒绝对应的 HTTP 方法和路径。
+
+- 频道公告：`createGuildAnnouncement`、`deleteGuildAnnouncement`。
+- 频道日程：`getScheduleList`、`getSchedule`、`createSchedule`、`updateSchedule`、`deleteSchedule`。
+
+**群公告查询仍可用**，请调用 `bot.super.groups.getGroupAnnouncementList()`。
 
 ## 裸请求
 
@@ -104,4 +113,13 @@ await bot.super.request.post('/v2/xxx', { foo: 1 })
 
 路径相对官方 API 的 baseURL。需要读响应头或状态码用 `requestRaw`，需要完全裸的 axios 用 `bot.super.axios`。
 
-平台返回的 `err_code` 会翻成中文，和 `trace_id` 一起放进 `Error.message`。排查时把整段日志发给平台。
+## 错误处理
+
+`bot.super` 的封装方法和 `request` 抛出的 `OpenAPIError` 提供 `errCode`、`status` 和 `traceId`。错误码优先取响应体的 `err_code`，兼容旧版 `code`。TraceID 来自响应体的 `trace_id` 或 `X-Tps-trace-ID` 响应头。`requestRaw()` 保留成功 HTTP 响应的原始业务数据。直接使用 `bot.super.axios` 时需自行处理业务错误。
+
+- `50000000` 到 `59999999`：查询请求和带有 `msg_id`、`msg_seq` 的消息最多重试 3 次，采用指数退避和随机抖动。重试复用同一组消息 ID 和序号。
+- `40011027`：刷新机器人访问凭证后，可重放的请求重试一次。其它业务错误不会触发通用 HTTP 层自动重试。`bot.sendMsg()` 和 `e.reply()` 的消息降级规则见[发送规则](/docs/develop/messages#发送规则)，插件直接调用 `bot.super.messages` 时不会自动删掉键盘或改发主动消息。
+- URL 富媒体上传遇到 `850026`、`40034001`、`40083001`、`40093007`（平台下载失败）或 `40093010`（上传 URL 错误）时，适配器会回源下载后改传二进制或分片，保留原来的 `srv_send_msg`。纯上传还保留网络异常和旧插件无错误码时的回源兜底；直发结果不确定时不会重发。分片 `upload_part_finish` 的 `40093001` 按 `upload_prepare` 返回的 `retry_timeout` / `retry_delay` 窗口重试。
+- 用户或群关系失效时清除相应缓存并暂停发送。收到重新建立关系的事件、新消息，或通过 `getUserInfo()` / `getBotState()` 确认关系已恢复后，才会继续发送。
+- `40054013`、`40034035`、`40034102` 和 `40034105` 只暂停主动发送，仍可被动回复。群内主动消息开关以变更事件或 `getBotState()` 返回的 `allow_proactive_msg` 为准，与消息接收范围无关。
+- `40034145`、`40034146` 表示单用户或单群主动消息达到每日 1000 条上限。请降低发送频率或使用有效的被动回复凭证，不要更换序号重复发送。

@@ -16,6 +16,10 @@ vi.mock('node-karin', async (importOriginal) => {
     createGroupMessage: (options: Parameters<typeof actual.createGroupMessage>[0]) => new actual.GroupMessage(options),
     createFriendMessage: (options: Parameters<typeof actual.createFriendMessage>[0]) =>
       new actual.FriendMessage(options),
+    createGroupPokeNotice: (options: Parameters<typeof actual.createGroupPokeNotice>[0]) =>
+      new actual.GroupPokeNotice(options),
+    createPrivatePokeNotice: (options: Parameters<typeof actual.createPrivatePokeNotice>[0]) =>
+      new actual.PrivatePokeNotice(options),
     createGroupMemberDelNotice: (options: Parameters<typeof actual.createGroupMemberDelNotice>[0]) =>
       new actual.GroupMemberDecreaseNotice(options),
     createFriendDecreaseNotice: (options: Parameters<typeof actual.createFriendDecreaseNotice>[0]) =>
@@ -267,6 +271,80 @@ const groupEvent = (data: Partial<GroupMsgEvent['d']> = {}): GroupMsgEvent =>
   }) as GroupMsgEvent
 
 describe('message profiles and group cards', () => {
+  it('maps nudge events to Karin group and private poke notices', async () => {
+    const { bot, requests } = await createBot(() => ({ id: 'sent-message', timestamp: 1794902400 }))
+    const { onGroupMsg, onFriendMsg } = await import('@/core/event/message')
+    const grouped = groupEvent({
+      content: '小华戳了戳机器人',
+      message_type: 104,
+      nudge: {
+        from: {
+          id: 'member-openid',
+          member_openid: 'member-openid',
+          username: '小华',
+          member_nickname: '小华群名',
+        },
+        to: {
+          id: 'bot-user-id',
+          member_openid: 'bot-user-id',
+          username: '机器人',
+          member_nickname: '机器人',
+          is_you: true,
+        },
+        action: '戳一戳',
+      },
+    })
+    const groupNotice = onGroupMsg(bot, grouped, { forceAtSelf: false })
+    expect(groupNotice).toMatchObject({
+      subEvent: 'groupPoke',
+      content: { operatorId: 'member-openid', targetId: bot.selfId, action: '戳一戳' },
+      rawEvent: grouped,
+    })
+
+    const privateEvent: C2CMsgEvent = {
+      op: 0,
+      s: 2,
+      t: EventEnum.C2C_MESSAGE_CREATE,
+      id: 'poke-event',
+      d: {
+        id: 'poke-message',
+        content: '小华戳了戳你',
+        timestamp: '2026-11-17T08:00:00Z',
+        message_type: 104,
+        author: { id: 'friend-openid', user_openid: 'friend-openid', username: '小华' },
+        nudge: {
+          from: { id: 'friend-openid', user_openid: 'friend-openid', username: '小华' },
+          to: { id: 'bot-openid', user_openid: 'bot-openid', username: '机器人' },
+          action: '戳一戳',
+        },
+      },
+    }
+    const friendNotice = onFriendMsg(bot, privateEvent)
+    expect(friendNotice).toMatchObject({
+      subEvent: 'friendPoke',
+      content: { operatorId: 'friend-openid', targetId: bot.selfId, action: '戳一戳' },
+      rawEvent: privateEvent,
+    })
+    await groupNotice.reply('收到了')
+    await friendNotice.reply('收到了')
+    expect(requests[0].body).toMatchObject({ msg_id: grouped.d.id })
+    expect(requests[1].body).toMatchObject({ msg_id: privateEvent.d.id })
+  })
+
+  it('restores group sends on a new inbound message after a lost relationship', async () => {
+    let attempts = 0
+    const { bot, requests } = await createBot(() =>
+      ++attempts === 1 ? { err_code: 40034101 } : { id: 'sent', timestamp: 1794902400 }
+    )
+    const { onGroupMsg } = await import('@/core/event/message')
+    const send = () => bot.super.messages.sendGroupMsg('group-a', bot.super.qq.text('消息'))
+    await expect(send()).rejects.toMatchObject({ errCode: 40034101 })
+    await expect(send()).rejects.toThrow('关系缓存已失效')
+    onGroupMsg(bot, groupEvent(), { forceAtSelf: false })
+    await expect(send()).resolves.toMatchObject({ id: 'sent' })
+    expect(requests).toHaveLength(2)
+  })
+
   it.each(['member', 'list'] as const)(
     'does not refill a departed group profile from a pending %s query',
     async (kind) => {
@@ -392,6 +470,7 @@ describe('message profiles and group cards', () => {
       { forceAtSelf: false }
     )
 
+    if (!('elements' in message)) throw new Error('expected a regular group message')
     expect(message.elements).toContainEqual(
       expect.objectContaining({ type: 'at', targetId: 'mentioned', name: '被提及群名片' })
     )

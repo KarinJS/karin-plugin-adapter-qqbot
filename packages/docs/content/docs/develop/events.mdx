@@ -16,6 +16,8 @@ description: 官方事件到 Karin 事件的映射。
 
 插件用 `karin.command` 接收，`e.contact.scene` 是对应场景。
 
+收到 `message_type=104` 的戳一戳时，适配器会发出通知。单聊的 `e.subEvent` 是 `friendPoke`，群聊是 `groupPoke`。`e.rawEvent.d.nudge` 保留原始数据，可用 `e.reply()` 被动回复。适配器不支持主动调用 `pokeUser()`。
+
 单聊和群聊消息会提供发送者昵称与头像。群消息的 `member_nickname` 映射到 `e.sender.card`，`username` 仍作为 QQ 昵称保存在 `nick` / `name`；提及消息段的显示名优先使用群内昵称。消息中的头像会进入 bot 的资料缓存，可用 `e.bot.getAvatarUrl()` 查询。
 
 群消息、机器人进退群及成员增减事件中的 `union_group_openid` 保留在 `e.rawEvent.d`，绑定第三方应用时可用于跨应用关联。旧事件缺少这些字段时仍可转换。
@@ -24,16 +26,16 @@ description: 官方事件到 Karin 事件的映射。
 
 ## 通知与请求
 
-| 官方事件              | Karin 事件                 |
-| --------------------- | -------------------------- |
-| `GROUP_ADD_ROBOT`         | `notice.groupMemberAdd`    |
-| `GROUP_DEL_ROBOT`         | `notice.groupMemberRemove` |
-| `GROUP_MEMBER_ADD`        | `notice.groupMemberAdd`    |
-| `GROUP_MEMBER_REMOVE`     | `notice.groupMemberRemove` |
+| 官方事件                   | Karin 事件                 |
+| -------------------------- | -------------------------- |
+| `GROUP_ADD_ROBOT`          | `notice.groupMemberAdd`    |
+| `GROUP_DEL_ROBOT`          | `notice.groupMemberRemove` |
+| `GROUP_MEMBER_ADD`         | `notice.groupMemberAdd`    |
+| `GROUP_MEMBER_REMOVE`      | `notice.groupMemberRemove` |
 | `GROUP_MEMBER_ROLE_CHANGE` | `notice.groupAdminChanged` |
-| `FRIEND_ADD`              | `notice.friendIncrease`    |
-| `FRIEND_DEL`              | `notice.friendDecrease`    |
-| `GROUP_JOIN_REQUEST`      | `request.groupApply`       |
+| `FRIEND_ADD`               | `notice.friendIncrease`    |
+| `FRIEND_DEL`               | `notice.friendDecrease`    |
+| `GROUP_JOIN_REQUEST`       | `request.groupApply`       |
 
 群成员进退群只有成员 openid，官方没有操作人。适配器把 `operatorId` 留空，并用 `type: 'approve'` 或 `'leave'` 补齐。这两个事件不能当被动回复的 `event_id`，回复按普通消息发送。
 
@@ -53,7 +55,11 @@ export const approveJoin = karin.accept('request.groupApply', async (e) => {
 
 `GROUP_MEMBER_ROLE_CHANGE` 的 `member_openid` 指角色发生变更的机器人，原角色和权限快照保留在 `e.rawEvent.d`。
 
-`GROUP_MSG_RECEIVE`、`GROUP_MSG_REJECT`、`C2C_MSG_RECEIVE`、`C2C_MSG_REJECT`、`GROUP_BOT_PROACTIVE_MSG_CHANGE`、`GROUP_BOT_RECV_SCOPE_CHANGE`、`GROUP_BOT_PERMISSION_CHANGE` 只写日志。
+`GROUP_MSG_RECEIVE` 与 `GROUP_MSG_REJECT` 已下线。旧类型和处理函数保留并标记为 `@deprecated`。主动调用旧处理函数，或用带旧事件名前缀的 `event_id` 发送消息时直接抛错，不会改发主动消息。收到历史事件回放时，适配器只记录迁移提示，不中断分发，也不据此修改主动消息开关。
+
+群消息接收范围变化统一由 `GROUP_BOT_RECV_SCOPE_CHANGE` 通知。按官方更新日志，群聊被动回复可使用该事件最外层的 `id` 作为 `event_id`，不能同时传 `msg_id`。
+
+`C2C_MSG_RECEIVE`、`C2C_MSG_REJECT` 和 `GROUP_BOT_PROACTIVE_MSG_CHANGE` 更新主动消息开关，不影响被动回复。接收范围变更和管理员权限变更只写日志，不改变主动消息开关。
 
 ## 互动与连接
 

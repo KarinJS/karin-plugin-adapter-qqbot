@@ -1,5 +1,6 @@
 import FormData from 'form-data'
 import { Http } from './http'
+import { validateSuggestions } from './send-policy'
 import { INPUT_NOTIFY_DEFAULT_SECOND } from '@/core/constants'
 import type {
   SendQQMsg,
@@ -17,12 +18,14 @@ import type {
  */
 export class MessagesApi extends Http {
   /** 单聊消息；msg_id 可为群消息 ID，用于私聊回复该群消息发送者（需为好友关系）。 */
-  sendFriendMsg(openid: string, body: SendQQMsg): Promise<SendQQMsgResponse> {
-    return this.post(`/v2/users/${openid}/messages`, body)
+  async sendFriendMsg(openid: string, body: SendQQMsg): Promise<SendQQMsgResponse> {
+    validateSuggestions('friend', body)
+    return this.post(`/v2/users/${openid}/messages`, { ...body })
   }
 
   /** 群聊消息 */
-  sendGroupMsg(groupOpenid: string, body: SendQQMsg): Promise<SendQQMsgResponse> {
+  async sendGroupMsg(groupOpenid: string, body: SendQQMsg): Promise<SendQQMsgResponse> {
+    validateSuggestions('group', body)
     const message = { ...body }
     delete message.is_wakeup
     return this.post(`/v2/groups/${groupOpenid}/messages`, message)
@@ -50,12 +53,14 @@ export class MessagesApi extends Http {
    * 单聊流式消息（仅单聊）
    *
    * 首帧不带 stream_msg_id，响应的 id 作为后续帧的 stream_msg_id 回传；
-   * 同一次流 index 从 0 递增、msg_seq 保持一致；建议帧间隔 300~500ms。
+   * index 从 0 递增。正文生成中用 1，无建议时可用 10 结束；有建议时跳过 10，
+   * 可用 11 表示建议生成中，最后用 20 携带 suggest_prompt。重试同一帧须复用 msg_seq。
    * @param openid 用户 openid
    * @param body 流式消息帧
    */
-  sendFriendStreamMsg(openid: string, body: SendQQStreamMessageRequest): Promise<SendQQStreamMessageResponse> {
-    return this.post(`/v2/users/${openid}/stream_messages`, body)
+  async sendFriendStreamMsg(openid: string, body: SendQQStreamMessageRequest): Promise<SendQQStreamMessageResponse> {
+    validateSuggestions('friend', body, true)
+    return this.post(`/v2/users/${openid}/stream_messages`, { ...body })
   }
 
   /** 文字子频道消息 */

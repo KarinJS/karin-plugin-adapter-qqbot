@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { getMimeType } from 'node-karin'
 import axios from 'node-karin/axios'
 import { Http } from './http'
+import { getFailureCode, OpenAPIError } from './error'
+import { relationsFor } from './send-policy'
 import { getCachedUpload, setCachedUpload } from './upload-cache'
 import {
   BASE64_PREFIX_RE,
@@ -221,15 +223,6 @@ const downloadRemoteAsBuffer = async (url: string): Promise<Buffer> => {
 }
 
 /**
- * 下载远程媒体并转为 QQ 上传接口需要的 base64。
- * @param url 远程媒体 URL。
- * @returns 文件内容的 base64 字符串。
- */
-const downloadRemoteAsBase64 = async (url: string): Promise<string> => {
-  return (await downloadRemoteAsBuffer(url)).toString('base64')
-}
-
-/**
  * 将 fallback 来源归一为可判断大小、可分片读取的形式。
  *
  * @param type 富媒体类型。
@@ -400,51 +393,26 @@ const runWithConcurrency = async (tasks: Array<() => Promise<void>>, concurrency
   await Promise.all(workers)
 }
 
-/**
- * 等待指定时间。
- * @param ms 毫秒数。
- */
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+const urlSourceErrors = new Set([850026, 40034001, 40083001, 40093007, 40093010])
 
-/**
- * 从 axios 原始错误或已格式化错误文本里提取 QQ 业务错误码。
- * @param err 待检查的错误。
- * @returns 业务错误码。
- */
-const openApiCode = (err: unknown): number | undefined => {
-  if (axios.isAxiosError(err)) {
-    const data = err.response?.data as Record<string, unknown> | undefined
-    const code =
-      typeof data?.code === 'number' ? data.code : typeof data?.err_code === 'number' ? data.err_code : undefined
-    if (code !== undefined) return code
-  }
-
-  if (err instanceof Error) {
-    const match = err.message.match(/\[Code\s+(\d+)\]/)
-    if (match) return Number(match[1])
-  }
-
-  return undefined
+const uploadError = (context: string, err: unknown): Error => {
+  const message = `${context}，${err instanceof Error ? err.message : String(err)}`
+  if (err instanceof OpenAPIError) return new OpenAPIError(message, err.status, err.errCode, err.traceId)
+  return new Error(message, { cause: err })
 }
 
-/**
- * 判断 upload_part_finish 是否命中需要持续重试的服务端状态。
- * @param err 请求错误。
- * @returns 是否需要持续重试。
- */
-const shouldRetryPartFinishPersistently = (err: unknown): boolean => {
-  const code = openApiCode(err)
-  return code !== undefined && PART_FINISH_RETRYABLE_CODES.has(code)
+const isTransientUploadError = (err: unknown, code: number | undefined): boolean => {
+  if (axios.isCancel(err)) return false
+  if (code !== undefined) return code === 850027 || code === 40093001 || (code >= 50000000 && code <= 59999999)
+  if (err instanceof OpenAPIError) return err.status === 0 || err.status >= 500
+  return (
+    err instanceof Error &&
+    'code' in err &&
+    ['ECONNRESET', 'ECONNABORTED', 'ETIMEDOUT', 'EAI_AGAIN', 'ERR_NETWORK'].includes(String(err.code))
+  )
 }
 
-/**
- * 将未知错误重新抛出为 Error。
- * @param err 原始错误。
- */
-const throwError = (err: unknown): never => {
-  if (err instanceof Error) throw err
-  throw new Error(typeof err === 'string' ? err : JSON.stringify(err))
-}
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /**
  * 富媒体上传
@@ -482,13 +450,14 @@ export class MediaApi extends Http {
     const requestPath = `/v2/${scene}s/${peer}/files`
     try {
       return await this.post(requestPath, body, { timeout: MEDIA_UPLOAD_TIMEOUT })
-    } catch {
-      /**
-       * 文档明确提示 URL 上传可能因服务端网络失败；下载后走同一套
-       * 二进制直传 / 分片兜底，避免再次把公网 URL 交给平台。
-       */
-      const base64 = await downloadRemoteAsBase64(value)
-      return this.uploadFallback(scene, peer, type, `base64://${base64}`, srvSendMsg, fileName)
+    } catch (err) {
+      if (axios.isCancel(err)) throw err
+      const code = getFailureCode(err)
+      const sourceRejected = code !== undefined && urlSourceErrors.has(code)
+      const legacyFailure = code === undefined && !(err instanceof OpenAPIError) && !axios.isAxiosError(err)
+      const canChangeSource = !srvSendMsg && (legacyFailure || isTransientUploadError(err, code))
+      if (!sourceRejected && !canChangeSource) throw err
+      return this.uploadFallback(scene, peer, type, value, srvSendMsg, fileName)
     }
   }
 
@@ -496,7 +465,7 @@ export class MediaApi extends Http {
    * 上传没有公网 URL 处理器可用时的 fallback 富媒体资源。
    *
    * 较大的 fallback 资源会优先使用 QQ 分片上传，提高直接发送成功率。
-   * `srvSendMsg` 为 true 时保留普通上传路径，避免分片完成接口与服务端直接发送语义冲突。
+   * `srvSendMsg` 为 true 时不复用上传缓存，直接发送的合并请求不做故障重放。
    *
    * @param scene user(单聊) / group(群聊)
    * @param peer openid 或 group_openid
@@ -516,6 +485,7 @@ export class MediaApi extends Http {
     fileName?: string,
     forceChunk = false
   ): Promise<UploadMediaResponse> {
+    if (srvSendMsg) relationsFor(this.axios).assertCanSend(scene === 'user' ? 'friend' : 'group', peer, false)
     /**
      * 不在适配器侧按固定体积拦截；平台硬限制可能调整，由上传接口返回错误。
      * 这里的 5MB 只用于选择二进制直传还是分片传输。
@@ -598,94 +568,48 @@ export class MediaApi extends Http {
   }
 
   /**
-   * 确认单个分片已完成上传。
-   *
-   * QQ 有时会在分片刚 PUT 完时短暂返回 40093001，此时需要在服务端给出的
-   * retry_timeout 窗口内持续重试，而不是直接判定整个大文件上传失败。
-   *
-   * @param scene user(单聊) / group(群聊)
-   * @param peer openid 或 group_openid
-   * @param body upload_part_finish 请求体
-   * @param retryTimeout 服务端返回的持续重试秒数
+   * 分片确认与合并。仅分片确认的 40093001 使用 upload_prepare 返回的重试窗口。
    */
-  private async finishUploadPart(
-    scene: Scene,
-    peer: string,
+  private async postUploadStep<T>(
+    path: string,
     body: Record<string, unknown>,
-    retryTimeout?: number,
-    retryDelay?: number
-  ): Promise<void> {
-    let lastError: unknown
-
-    for (let attempt = 0; attempt <= PART_FINISH_RETRIES; attempt++) {
+    prepare?: UploadPrepareResponse
+  ): Promise<T> {
+    const timeout = Number(prepare?.upload_config?.retry_timeout ?? prepare?.retry_timeout)
+    const delay = Number(prepare?.upload_config?.retry_delay ?? prepare?.retry_delay)
+    const windowMs =
+      Number.isFinite(timeout) && timeout >= 0
+        ? Math.min(timeout * 1000, PART_FINISH_MAX_RETRY_TIMEOUT)
+        : PART_FINISH_DEFAULT_RETRY_TIMEOUT
+    const interval = Number.isSafeInteger(delay) && delay > 0 ? delay * 1000 : PART_FINISH_RETRY_INTERVAL
+    const maxRetries = prepare ? PART_FINISH_RETRIES : COMPLETE_UPLOAD_RETRIES
+    const baseDelay = prepare ? PART_FINISH_BASE_DELAY : COMPLETE_UPLOAD_BASE_DELAY
+    let deadline: number | undefined
+    let retries = 0
+    while (true) {
       try {
-        await this.post(`/v2/${scene}s/${peer}/upload_part_finish`, body, {
-          timeout: MEDIA_UPLOAD_TIMEOUT,
-        })
-        return
+        return await this.post<T>(path, body, { timeout: MEDIA_UPLOAD_TIMEOUT })
       } catch (err) {
-        if (shouldRetryPartFinishPersistently(err)) {
-          await this.retryUploadPartFinish(scene, peer, body, retryTimeout, retryDelay)
-          return
+        const code = getFailureCode(err)
+        if (prepare && code !== undefined && PART_FINISH_RETRYABLE_CODES.has(code)) {
+          if (windowMs === 0) throw err
+          if (deadline === undefined) {
+            deadline = Date.now() + windowMs
+            continue
+          }
+          await sleep(Math.min(interval, Math.max(0, deadline - Date.now())))
+          if (Date.now() < deadline) continue
+          throw uploadError(`upload_part_finish 持续重试超时：${windowMs / 1000}s`, err)
         }
-
-        lastError = err
-        if (attempt < PART_FINISH_RETRIES) {
-          await sleep(PART_FINISH_BASE_DELAY * 2 ** attempt)
-        }
+        if (deadline || body.srv_send_msg || retries >= maxRetries || !isTransientUploadError(err, code)) throw err
+        await sleep(baseDelay * 2 ** retries + Math.floor(Math.random() * 1000))
+        retries += 1
       }
     }
-
-    throwError(lastError)
   }
 
   /**
-   * 持续重试 upload_part_finish 的短暂服务端状态。
-   *
-   * @param scene user(单聊) / group(群聊)
-   * @param peer openid 或 group_openid
-   * @param body upload_part_finish 请求体
-   * @param retryTimeout 服务端返回的持续重试秒数
-   */
-  private async retryUploadPartFinish(
-    scene: Scene,
-    peer: string,
-    body: Record<string, unknown>,
-    retryTimeout?: number,
-    retryDelay?: number
-  ): Promise<void> {
-    const retryTimeoutMs = retryTimeout
-      ? Math.min(Number(retryTimeout) * 1000, PART_FINISH_MAX_RETRY_TIMEOUT)
-      : PART_FINISH_DEFAULT_RETRY_TIMEOUT
-    const deadline = Date.now() + retryTimeoutMs
-    const retryInterval =
-      retryDelay !== undefined && Number.isFinite(retryDelay) && retryDelay > 0
-        ? retryDelay * 1000
-        : PART_FINISH_RETRY_INTERVAL
-    let attempts = 0
-    let lastError: unknown
-
-    while (Date.now() < deadline) {
-      try {
-        await this.post(`/v2/${scene}s/${peer}/upload_part_finish`, body, {
-          timeout: MEDIA_UPLOAD_TIMEOUT,
-        })
-        return
-      } catch (err) {
-        lastError = err
-        if (!shouldRetryPartFinishPersistently(err)) throwError(err)
-        attempts += 1
-        await sleep(Math.min(retryInterval, Math.max(0, deadline - Date.now())))
-      }
-    }
-
-    throw new Error(
-      `upload_part_finish 持续重试超时：${Math.round(retryTimeoutMs / 1000)}s，已重试 ${attempts} 次，最后错误：${lastError instanceof Error ? lastError.message : String(lastError)}`
-    )
-  }
-
-  /**
-   * 完成 QQ 分片上传，并对短暂失败做有限重试。
+   * 完成 QQ 分片上传。
    *
    * @param scene user(单聊) / group(群聊)
    * @param peer openid 或 group_openid
@@ -698,24 +622,9 @@ export class MediaApi extends Http {
     uploadId: string,
     srvSendMsg = false
   ): Promise<UploadMediaResponse> {
-    let lastError: unknown
     const body: Record<string, unknown> = { upload_id: uploadId }
     if (srvSendMsg) body.srv_send_msg = true
-
-    for (let attempt = 0; attempt <= COMPLETE_UPLOAD_RETRIES; attempt++) {
-      try {
-        return await this.post(`/v2/${scene}s/${peer}/files`, body, {
-          timeout: MEDIA_UPLOAD_TIMEOUT,
-        })
-      } catch (err) {
-        lastError = err
-        if (attempt < COMPLETE_UPLOAD_RETRIES) {
-          await sleep(COMPLETE_UPLOAD_BASE_DELAY * 2 ** attempt)
-        }
-      }
-    }
-
-    return throwError(lastError)
+    return this.postUploadStep(`/v2/${scene}s/${peer}/files`, body)
   }
 
   /**
@@ -750,13 +659,12 @@ export class MediaApi extends Http {
 
     const prepare = await this.post<UploadPrepareResponse>(`/v2/${scene}s/${peer}/upload_prepare`, prepareBody, {
       timeout: MEDIA_UPLOAD_TIMEOUT,
-    }).catch((err): never => {
-      if (openApiCode(err) === UPLOAD_PREPARE_DAILY_LIMIT_CODE) {
-        throw new Error(
-          `QQ 大文件上传额度已达上限，${MEDIA_TYPE_LABEL[type]}暂时无法通过 fallback 直传：${source.fileName} (${formatBytes(source.size)})`
-        )
-      }
-      return throwError(err)
+    }).catch((err: unknown): never => {
+      if (getFailureCode(err) !== UPLOAD_PREPARE_DAILY_LIMIT_CODE) throw err
+      throw uploadError(
+        `QQ 大文件上传额度已达上限，${MEDIA_TYPE_LABEL[type]}暂时无法通过 fallback 直传：${source.fileName} (${formatBytes(source.size)})`,
+        err
+      )
     })
 
     if (!prepare.parts.length) {
@@ -798,17 +706,15 @@ export class MediaApi extends Http {
         const md5 = crypto.createHash('md5').update(data).digest('hex')
 
         await putPart(part.presigned_url, data, part.index, prepare.parts.length)
-        await this.finishUploadPart(
-          scene,
-          peer,
+        await this.postUploadStep(
+          `/v2/${scene}s/${peer}/upload_part_finish`,
           {
             upload_id: prepare.upload_id,
             part_index: part.index,
             block_size: String(data.length),
             md5,
           },
-          prepare.upload_config?.retry_timeout ?? prepare.retry_timeout,
-          prepare.upload_config?.retry_delay ?? prepare.retry_delay
+          prepare
         )
       })
 
