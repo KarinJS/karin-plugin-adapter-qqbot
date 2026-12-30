@@ -1,4 +1,5 @@
 import { Http } from './http'
+import { retiredAnnouncement, retiredSchedule } from './retired'
 import type { GuildInfo, GetGuildListParams, ChannelInfo, CreateChannelRequest, UpdateChannelRequest } from './types'
 
 /**
@@ -87,5 +88,40 @@ export class GuildsApi extends Http {
    */
   deleteChannel(channelId: string): Promise<{}> {
     return this.delete(`/channels/${channelId}`)
+  }
+
+  /** @deprecated 创建频道公告接口已下线。 */
+  createGuildAnnouncement(_guildId: string, _body: unknown): never {
+    return retiredAnnouncement()
+  }
+
+  /** @deprecated 删除频道公告接口已下线。 */
+  deleteGuildAnnouncement(_guildId: string, _messageId: string): never {
+    return retiredAnnouncement()
+  }
+
+  /** @deprecated 获取频道日程列表接口已下线。 */
+  getScheduleList(_channelId: string, _since?: number): never {
+    return retiredSchedule()
+  }
+
+  /** @deprecated 获取频道日程详情接口已下线。 */
+  getSchedule(_channelId: string, _scheduleId: string): never {
+    return retiredSchedule()
+  }
+
+  /** @deprecated 创建频道日程接口已下线。 */
+  createSchedule(_channelId: string, _body: unknown): never {
+    return retiredSchedule()
+  }
+
+  /** @deprecated 修改频道日程接口已下线。 */
+  updateSchedule(_channelId: string, _scheduleId: string, _body: unknown): never {
+    return retiredSchedule()
+  }
+
+  /** @deprecated 删除频道日程接口已下线。 */
+  deleteSchedule(_channelId: string, _scheduleId: string): never {
+    return retiredSchedule()
   }
 }

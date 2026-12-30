@@ -5,6 +5,7 @@ import type {
   Embeds,
   Ark,
   SendQQMsg,
+  SuggestPrompt,
   SendQQTextMessageRequest,
   SendQQMarkdownMessageRequest,
   SendQQArkMessageRequest,
@@ -18,15 +19,19 @@ import type {
   SendGuildMarkdownMessageRequest,
 } from './types'
 
+function text(content: string): SendQQTextMessageRequest
+function text(content: string, suggestPrompt?: SuggestPrompt[]): SendQQTextMessageRequest
+function text(content: string, suggestPrompt?: SuggestPrompt[]): SendQQTextMessageRequest {
+  return { msg_type: 0, content, ...(Array.isArray(suggestPrompt) && { suggest_prompt: suggestPrompt }) }
+}
+
 /**
  * 构造 QQ 单聊 / 群聊请求体
  */
 export const buildQQMsg = {
-  text(content: string): SendQQTextMessageRequest {
-    return { msg_type: 0, content }
-  },
-  markdown(markdown: Markdown, keyboard?: Keyboard): SendQQMarkdownMessageRequest {
-    return { msg_type: 2, markdown, keyboard }
+  text,
+  markdown(markdown: Markdown, keyboard?: Keyboard, suggestPrompt?: SuggestPrompt[]): SendQQMarkdownMessageRequest {
+    return { msg_type: 2, markdown, keyboard, ...(Array.isArray(suggestPrompt) && { suggest_prompt: suggestPrompt }) }
   },
   ark(ark: SendQQArkMessageRequest['ark']): SendQQArkMessageRequest {
     return { msg_type: 3, ark }

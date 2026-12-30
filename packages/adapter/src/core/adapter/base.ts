@@ -1,12 +1,13 @@
 import { AdapterBase, logger, buttonHandle, segment } from 'node-karin'
 import { QQBotApi } from '@/core/api'
-import { sendQQ } from './pipeline-qq'
+import { prepareQQSend, sendQQ } from './pipeline-qq'
 import { sendGuild } from './pipeline-guild'
 import { cacheSelfMessage, prepareSelfMessageCache, shouldCacheSelfMessage } from './self-message-cache'
 import { getJoinRequest, removeJoinRequest } from './join-request-cache'
 import { getAdapterConfig, setAdapterConfig } from './config-store'
 import { selfAvatarUrl } from './self-avatar'
-import { clearGroupMemberProfile, getUserProfile } from './profiles'
+import { clearGroupMemberProfile, clearUserProfile, getUserProfile } from './profiles'
+import { relationsFor } from '@/core/api/send-policy'
 import { buildGroupMemberInfo } from './group-member-info'
 import { getMessageStore, type MessageStore } from '@/core/storage/message'
 import { GROUP_MEMBER_LIST_MAX_PAGES, HTTP_URL_RE, MAX_GROUP_MUTE_SECONDS } from '@/core/constants'
@@ -57,6 +58,10 @@ export class AdapterQQBot extends AdapterBase implements AdapterType {
     super()
     setAdapterConfig(this, cfg)
     this.super = api
+    relationsFor(api.axios).clearProfile = (scene, peer) => {
+      if (scene === 'friend') clearUserProfile(this, peer)
+      else clearGroupMemberProfile(this, peer)
+    }
     this.adapter.name = 'QQ Official Bot'
     this.adapter.protocol = 'qqbot'
     this.adapter.platform = 'qq'
@@ -104,14 +109,10 @@ export class AdapterQQBot extends AdapterBase implements AdapterType {
       return result
     }
     if (contact.scene === 'group' || contact.scene === 'friend') {
-      const prepared = shouldCacheSelfMessage(this)
-        ? await prepareSelfMessageCache(this, contact, normalizedElements)
-        : undefined
-      const result = await sendQQ(
-        this,
-        contact as Contact<'friend' | 'group'>,
-        prepared?.sendElements ?? normalizedElements
-      )
+      const target = contact as Contact<'friend' | 'group'>
+      const outgoing = prepareQQSend(this, target, normalizedElements)
+      const prepared = shouldCacheSelfMessage(this) ? await prepareSelfMessageCache(this, target, outgoing) : undefined
+      const result = await sendQQ(this, target, prepared?.sendElements ?? outgoing)
       cacheSelfMessage(this, contact, prepared?.cacheElements ?? [], result)
       return result
     }
@@ -173,7 +174,7 @@ export class AdapterQQBot extends AdapterBase implements AdapterType {
    */
   handleResponse(data: SendMsgResults): SendMsgResults {
     const first = data.rawData[0]
-    if (!first) return data
+    if (!first?.id) return data
     const { id, timestamp } = first as any
     data.messageId = id
     data.message_id = id
@@ -617,7 +618,7 @@ export class AdapterQQBot extends AdapterBase implements AdapterType {
    * QQ 群组合官方群资料、全量成员列表和群头像，映射为 Karin 的 `GroupInfo`。
    * 群主取 `owner_openid`，管理员由成员列表中的 `member_role` 筛选。成员列表
    * 查询失败时会沿用已获取的部分成员。传入频道 ID 时使用 `GET /guilds/{guild_id}`
-   * 回退；资料接口不可用（如白名单未开通返回 11253）且频道查询也失败时，返回空结构并告警。
+   * 回退；资料接口不可用（如无接口访问权限返回 11253）且频道查询也失败时，返回空结构并告警。
    *
    * @param _groupId 群 openid 或频道 ID。
    */
@@ -689,7 +690,7 @@ export class AdapterQQBot extends AdapterBase implements AdapterType {
    *   接口文档 v1.28.0（2026-09-03）转为公开文档，昵称字段为 `username`，`nick` 是
    *   转公开之前的字段名，仅作兼容回退。
    *
-   * 两者都是白名单接口，未开通权限（11253）或查询失败时降级为占位结构并告警。
+   * 接口无访问权限（11253）或查询失败时降级为占位结构并告警。
    */
   async getGroupMemberInfo(_groupId: string, _targetId: string, _refresh?: boolean): Promise<GroupMemberInfo> {
     if (_targetId === this.selfId || _targetId === this.selfSubId('id')) {
@@ -702,7 +703,7 @@ export class AdapterQQBot extends AdapterBase implements AdapterType {
       } catch (err) {
         this.logger(
           'warn',
-          `[getGroupMemberInfo] 获取机器人群内状态失败（该接口为白名单接口，未开通权限会返回 11253）: ${err instanceof Error ? err.message : err}`
+          `[getGroupMemberInfo] 获取机器人群内状态失败（无接口访问权限会返回 11253）: ${err instanceof Error ? err.message : err}`
         )
         return buildGroupMemberInfo(this, _groupId, _targetId)
       }
@@ -714,7 +715,7 @@ export class AdapterQQBot extends AdapterBase implements AdapterType {
     } catch (err) {
       this.logger(
         'warn',
-        `[getGroupMemberInfo] 获取群成员详情失败（该接口为白名单接口，未开通权限会返回 11253）: ${err instanceof Error ? err.message : err}`
+        `[getGroupMemberInfo] 获取群成员详情失败（无接口访问权限会返回 11253）: ${err instanceof Error ? err.message : err}`
       )
       return buildGroupMemberInfo(this, _groupId, _targetId)
     }
@@ -723,11 +724,11 @@ export class AdapterQQBot extends AdapterBase implements AdapterType {
   /**
    * 获取群成员列表
    *
-   * 走官方 `GET /v2/groups/{group_openid}/members`（白名单接口），每页最多 30 条，
+   * 走官方 `GET /v2/groups/{group_openid}/members`，每页最多 30 条，
    * 这里按 next_cursor 自动翻完所有页，返回 Karin 的成员列表。
    *
    * 为防止平台返回的游标不收敛，翻页数有安全上限（约 6000 人），触顶会告警并返回已取到的部分。
-   * 未开通权限（11253）或查询失败时返回已取到的部分并告警。
+   * 无接口访问权限（11253）或查询失败时返回已取到的部分并告警。
    *
    * @param _groupId 群 openid
    */
@@ -755,7 +756,7 @@ export class AdapterQQBot extends AdapterBase implements AdapterType {
     } catch (err) {
       this.logger(
         'warn',
-        `[getGroupMemberList] 获取群成员列表失败（该接口为白名单接口，未开通权限会返回 11253）: ${err instanceof Error ? err.message : err}`
+        `[getGroupMemberList] 获取群成员列表失败（无接口访问权限会返回 11253）: ${err instanceof Error ? err.message : err}`
       )
     }
 

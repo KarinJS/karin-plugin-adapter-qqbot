@@ -78,9 +78,9 @@ export const enum EventEnum {
   GROUP_ADD_ROBOT = 'GROUP_ADD_ROBOT',
   /** 机器人被移出群聊（GROUP_AND_C2C_EVENT 1<<25） */
   GROUP_DEL_ROBOT = 'GROUP_DEL_ROBOT',
-  /** 群管理员在机器人资料页关闭通知（GROUP_AND_C2C_EVENT 1<<25） */
+  /** @deprecated 已下线，改用 GROUP_BOT_RECV_SCOPE_CHANGE。 */
   GROUP_MSG_REJECT = 'GROUP_MSG_REJECT',
-  /** 群管理员在机器人资料页开启通知（GROUP_AND_C2C_EVENT 1<<25） */
+  /** @deprecated 已下线，改用 GROUP_BOT_RECV_SCOPE_CHANGE。 */
   GROUP_MSG_RECEIVE = 'GROUP_MSG_RECEIVE',
   /** 机器人主动消息开关变更（GROUP_AND_C2C_EVENT 1<<25） */
   GROUP_BOT_PROACTIVE_MSG_CHANGE = 'GROUP_BOT_PROACTIVE_MSG_CHANGE',
@@ -135,6 +135,29 @@ export type C2CUser = Omit<QQAuthor, 'member_openid' | 'member_role' | 'member_n
 
 /** 官方群聊发送者。 */
 export type GroupUser = Omit<QQAuthor, 'user_openid'>
+
+export interface C2CNudgeUser {
+  id: string
+  username: string
+  user_openid: string
+  union_openid?: string
+}
+
+export interface GroupNudgeUser {
+  id: string
+  username: string
+  member_openid: string
+  member_nickname: string
+  union_openid?: string
+  bot?: boolean
+  is_you?: boolean
+}
+
+export interface Nudge<User> {
+  from: User
+  to: User
+  action: string
+}
 
 /**
  * QQ 群消息 mentions 元素
@@ -321,9 +344,11 @@ export interface C2CMsgEvent extends BaseEvent {
      *
      * `0`=普通文本，`3`=结构化卡片（`ark_data` 有值），
      * `101`=并行消息，`102`=聊天记录，
-     * `103`=引用消息（`msg_elements` 有值，`message_scene.ext` 含 `ref_msg_idx`）。
+     * `103`=引用消息（`msg_elements` 有值，`message_scene.ext` 含 `ref_msg_idx`），
+     * `104`=戳一戳（`nudge` 有值，`content` 为动作文案）。
      */
     message_type?: number
+    nudge?: Nudge<C2CNudgeUser>
     /** 结构化卡片消息数据（message_type=3 时有值） */
     ark_data?: ARKData
   }
@@ -376,9 +401,10 @@ export interface GroupMsgEvent extends BaseEvent {
     /**
      * 消息内容类型，取值同 {@link C2CMsgEvent}。
      *
-     * `0`=普通文本，`3`=结构化卡片，`101`=并行消息，`102`=聊天记录，`103`=引用消息。
+     * `0`=普通文本，`3`=结构化卡片，`101`=并行消息，`102`=聊天记录，`103`=引用消息，`104`=戳一戳。
      */
     message_type?: number
+    nudge?: Nudge<GroupNudgeUser>
     /** 结构化卡片消息数据（message_type=3 时有值） */
     ark_data?: ARKData
   }
@@ -568,11 +594,7 @@ export interface GroupMemberRemoveEvent extends BaseEvent {
   }
 }
 
-/**
- * 群聊消息接收关闭
- *
- * 群管理员在机器人资料页操作关闭通知时触发，关闭后机器人无法向该群发送主动消息。
- */
+/** @deprecated 已下线，改用 GroupBotRecvScopeChangeEvent。 */
 export interface GroupMsgRejectEvent extends BaseEvent {
   t: EventEnum.GROUP_MSG_REJECT
   id: string
@@ -586,11 +608,7 @@ export interface GroupMsgRejectEvent extends BaseEvent {
   }
 }
 
-/**
- * 群聊消息接收开启
- *
- * 群管理员在机器人资料页操作开启通知时触发。
- */
+/** @deprecated 已下线，改用 GroupBotRecvScopeChangeEvent。 */
 export interface GroupMsgReceiveEvent extends BaseEvent {
   t: EventEnum.GROUP_MSG_RECEIVE
   id: string

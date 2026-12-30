@@ -21,11 +21,11 @@ export interface MessageReference {
 
 /** 发送QQ被动消息参数 */
 export interface QQMessageID {
-  /** 前置收到的事件 ID，用于发送被动消息，支持事件："INTERACTION_CREATE"、"C2C_MSG_RECEIVE"、"FRIEND_ADD" */
+  /** 取事件最外层 id，与 msg_id 二选一。群聊支持 INTERACTION_CREATE、GROUP_ADD_ROBOT、GROUP_BOT_RECV_SCOPE_CHANGE；单聊支持 INTERACTION_CREATE、C2C_MSG_RECEIVE、FRIEND_ADD。 */
   event_id?: string
   /** 前置消息 ID，用于 60 分钟内的被动回复；群消息 ID 可用于单聊接口私聊回复原发送者（需为好友关系，回复次数与群内共用）。 */
   msg_id?: string
-  /** 回复消息的序号，与 msg_id 联合使用，避免相同消息id回复重复发送，不填默认是1。相同的 msg_id + msg_seq 重复发送会失败。 */
+  /** 回复消息序号，与 msg_id 联合幂等；重试同一请求时需复用相同的 msg_id 和 msg_seq。 */
   msg_seq?: number
   /**
    * 指明发送消息为互动召回消息，与 msg_id、event_id 互斥使用
@@ -38,9 +38,14 @@ export interface QQMessageID {
   message_reference?: MessageReference
 }
 
+export interface SuggestPrompt {
+  text: string
+}
+
 /** 发送QQ文本消息请求参数 */
 export interface SendQQTextMessageRequest extends SendQQMessageRequest, QQMessageID {
   msg_type: 0
+  suggest_prompt?: SuggestPrompt[]
   /**
    * 消息内容 支持如下内嵌格式
    * - `<qqbot-at-user id="" />` `@用户` **注意双引号不能省略**
@@ -189,6 +194,7 @@ export interface Keyboard {
 /** 发送QQ Markdown 消息请求参数 */
 export interface SendQQMarkdownMessageRequest extends SendQQMessageRequest, QQMessageID {
   msg_type: 2
+  suggest_prompt?: SuggestPrompt[]
   /**
    * markdown 消息内容 支持如下内嵌格式
    * - `<qqbot-cmd-enter text="xxx" />` `回车按钮: 点击后，文本直接发送`
@@ -237,8 +243,8 @@ export interface SendQQMediaMessageRequest extends SendQQMessageRequest, QQMessa
    * 接口说明也写明「支持文本/Markdown/富媒体等类型，可附带内嵌键盘」。
    *
    * 用于图片走 QQ 上传兜底（无法进入 markdown）时，让按钮随富媒体一起发出，
-   * 避免额外产生一条只有按钮的空消息。若平台拒绝（305007），发送层会去掉
-   * keyboard 重试一次，保证富媒体本身能送达。
+   * 避免额外产生一条只有按钮的空消息。若平台明确拒绝键盘参数，发送层会去掉
+   * keyboard 发送一次，保留富媒体及原有的被动回复凭证。
    */
   keyboard?: Keyboard
 }
@@ -279,23 +285,24 @@ export interface SendQQStreamMessageRequest {
    * - replace 全量替换，content_raw 为全量内容，且必须保持已下发内容前缀不变
    */
   input_mode?: 'append' | 'replace'
-  /** 输入状态：1 生成中 / 10 正文结束 */
-  input_state: 1 | 10
-  /** 流式序号，从 0 开始逐帧递增，同一次流的 msg_seq 保持一致 */
-  index: number
+  /** 输入状态：1 正文生成中，10 无建议时结束，11 自动建议生成中，20 消息发送完成。 */
+  input_state?: 1 | 10 | 11 | 20
+  suggest_prompt?: SuggestPrompt[]
+  /** 流式序号，从 0 开始逐帧递增 */
+  index?: number
   /** 内容类型，默认 text */
   content_type?: 'text' | 'markdown'
   /** 内容原文 */
-  content_raw: string
+  content_raw?: string
   /** 首帧由服务端生成并返回，后续帧需携带 */
   stream_msg_id?: string
-  /** 前置事件 ID（被动消息，与 msg_id 二选一） */
+  /** 前置事件 ID，与 msg_id 二选一。 */
   event_id?: string
   /** 前置消息 ID（与 event_id 二选一）；群消息 ID 可用于私聊回复原发送者的场景未在流式接口文档中声明。 */
   msg_id?: string
   /** 回复序号，与 msg_id 联合使用 */
   msg_seq?: number
-  /** 互动召回消息，与 msg_id、event_id 互斥 */
+  /** 互动召回消息，true 时不校验 msg_id / event_id 有效期 */
   is_wakeup?: boolean
 }
 
@@ -321,6 +328,11 @@ export type SendQQMsg =
   | SendQQArkMessageRequest
   | SendQQMediaMessageRequest
   | SendQQCardMessageRequest
+
+export type SendQQGroupMsg =
+  | Omit<SendQQTextMessageRequest, 'suggest_prompt'>
+  | Omit<SendQQMarkdownMessageRequest, 'suggest_prompt'>
+  | Exclude<SendQQMsg, { msg_type: 0 | 2 }>
 
 // ==============以下是频道相关的接口================
 
@@ -492,7 +504,7 @@ export interface QQUserInfoResponse {
   union_openid?: string
 }
 
-/** 获取群基础信息接口响应（GET /v2/groups/{group_openid}/info，白名单接口） */
+/** 获取群基础信息接口响应（GET /v2/groups/{group_openid}/info） */
 export interface QQGroupInfoResponse {
   /** 群 openid */
   group_openid: string
@@ -523,7 +535,7 @@ export interface BotPermissionItem {
   group_authorized: boolean
 }
 
-/** 获取机器人群内状态接口响应（GET /v2/groups/{group_openid}/bot_state，白名单接口） */
+/** 获取机器人群内状态接口响应（GET /v2/groups/{group_openid}/bot_state） */
 export interface GroupBotStateResponse {
   /** 机器人在群内的 member_openid */
   member_openid: string
@@ -573,8 +585,8 @@ export interface GetGroupAnnouncementListResponse {
 /**
  * 获取群成员详情接口响应（GET /v2/groups/{group_openid}/members/{member_openid}）
  *
- * 该接口在接口文档 v1.28.0（2026-09-03）转为公开文档，属「内邀接入」的白名单接口，
- * 未获权限时平台返回错误码 11253。官方昵称字段为 `username`，`nick` 是转公开之前
+ * 该接口在接口文档 v1.28.0（2026-09-03）转为公开文档，仍处于内邀接入阶段，
+ * 无接口访问权限时平台返回错误码 11253。官方昵称字段为 `username`，`nick` 是转公开之前
  * 腾讯官方 openclaw 插件（@tencent-connect/openclaw-qqbot v2.0.0）使用的字段名，
  * 保留以兼容旧返回。
  */

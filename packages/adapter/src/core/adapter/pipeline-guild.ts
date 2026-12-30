@@ -20,10 +20,7 @@ import type { KeyboardRow, SendGuildMsg, SendGuildResponse } from '@/core/api/ty
 /**
  * 处理频道场景（子频道 + 私信）的发送
  *
- * 频道的自定义 Markdown 目前仍需向 QQ 申请内邀开通（见
- * `api-docs/server-inter/message/type/markdown.md`），所以这里不靠用户配置开关，
- * 而是先乐观走 Markdown：被平台以权限类错误拒绝后记住这个 bot，本次立刻降级重发，
- * 之后的频道消息直接走普通消息通道。
+ * 频道 Markdown 需要平台授权；首条 Markdown 被拒时改走普通消息，并记住该机器人的权限。
  */
 export const sendGuild = async (
   ctx: AdapterQQBot,
@@ -34,24 +31,7 @@ export const sendGuild = async (
 
   if (!canSendGuildMarkdown(ctx.selfId)) return sendGuildClassic(ctx, contact, grouping)
 
-  try {
-    return await sendGuildMarkdown(ctx, contact, grouping)
-  } catch (err) {
-    if (!isGuildMarkdownForbiddenError(err)) throw err
-
-    /**
-     * markdown 主消息一定是 items[0]，被拒时本次还没有任何消息发出去，
-     * 因此可以安全地整条重发，不会出现重复消息。
-     */
-    if (disableGuildMarkdown(ctx.selfId)) {
-      ctx.logger(
-        'warn',
-        '频道 Markdown 未开通（需向 QQ 申请内邀），已降级为普通消息发送；' +
-          '本进程后续频道消息不再尝试 Markdown，开通后重启或改一次配置即可恢复'
-      )
-    }
-    return sendGuildClassic(ctx, contact, grouping)
-  }
+  return sendGuildMarkdown(ctx, contact, grouping)
 }
 
 /**
@@ -271,8 +251,23 @@ const flushGuild = async (
 
   for (const item of items) {
     passive(item)
-    const res: SendGuildResponse = await send(contact.peer, contact.subPeer!, item)
-    result.rawData.push(res)
+    try {
+      const res: SendGuildResponse = await send(contact.peer, contact.subPeer!, item)
+      result.rawData.push(res)
+    } catch (err) {
+      if (
+        result.rawData.length ||
+        item instanceof FormData ||
+        item.type !== 'markdown' ||
+        !isGuildMarkdownForbiddenError(err)
+      ) {
+        throw err
+      }
+      if (disableGuildMarkdown(ctx.selfId)) {
+        ctx.logger('warn', '频道 Markdown 权限不足，当前及后续频道消息改走普通消息通道')
+      }
+      return sendGuildClassic(ctx, contact, grouping)
+    }
   }
   return ctx.handleResponse(result)
 }

@@ -6,6 +6,8 @@ import {
   normalizeQQBotButton,
 } from './button-enter'
 import { groupElements } from './grouping'
+import { getFailureCode, getLegacyErrorMessage } from '@/core/api/error'
+import { assertAvailableEvent, relationsFor } from '@/core/api/send-policy'
 import { resolvePreferredMediaSource } from './media-source'
 import type { UploadOrigin } from './media-source'
 import { splitMarkdownImages, buildMarkdownImageLine } from './text-to-md'
@@ -24,6 +26,28 @@ import type { AdapterQQBot } from './base'
 import type { Grouping, PassiveInfo } from './grouping'
 import type { KeyboardRow, SendQQMediaMessageRequest, SendQQMsg, SendQQMsgResponse } from '@/core/api/types'
 
+export const prepareQQSend = (
+  ctx: AdapterQQBot,
+  contact: Contact<'friend' | 'group'>,
+  elements: ElementTypes[]
+): ElementTypes[] => {
+  assertOpenIdPeer(contact)
+  const passive = elements.findLast((element) => element.type === 'pasmsg')
+  const relations = relationsFor(ctx.super.axios)
+  if (passive?.source === 'event' && passive.id) {
+    assertAvailableEvent(passive.id)
+    const whitelist = contact.scene === 'friend' ? FRIEND_EVENT_WHITELIST : GROUP_EVENT_WHITELIST
+    const name = passive.id.split(':', 1)[0]
+    if (/^[A-Z][A-Z0-9_]+:/.test(passive.id) && !whitelist.has(name)) {
+      relations.assertCanSend(contact.scene, contact.peer, false)
+      ctx.logger('warn', `${name} 不支持被动回复，按普通消息发送`)
+      return elements.filter((element) => element.type !== 'pasmsg')
+    }
+  }
+  relations.assertCanSend(contact.scene, contact.peer, !!passive?.id)
+  return elements
+}
+
 /**
  * 处理 QQ 场景（单聊 + 群聊）的发送
  *
@@ -39,7 +63,6 @@ export const sendQQ = async (
   contact: Contact<'friend' | 'group'>,
   elements: ElementTypes[]
 ): Promise<SendMsgResults> => {
-  assertOpenIdPeer(contact)
   const target = contact.scene === 'friend' ? 'user' : 'group'
   const grouping = groupElements<'qq'>(contact.scene, elements)
   await resolveOutgoingReferenceQQ(ctx, contact, grouping)
@@ -351,9 +374,7 @@ const flushQQ = async (
   const result = ctx.initSendMsgResults()
   const passiveSource = resolvePassiveQQ(grouping)
   const cachedGroupPassiveMessage =
-    contact.scene === 'friend' &&
-    passiveSource?.type === 'msg' &&
-    passiveSource.id
+    contact.scene === 'friend' && passiveSource?.type === 'msg' && passiveSource.id
       ? await getCachedGroupPassiveMessage(ctx, passiveSource.id)
       : undefined
   const groupPassiveMessage = cachedGroupPassiveMessage !== undefined
@@ -361,7 +382,7 @@ const flushQQ = async (
   if (contact.scene === 'friend' && groupPassiveMessage && groupSenderId && groupSenderId !== contact.peer) {
     throw new Error('[sendQQ] 群消息私聊回复的 user_openid 必须是该群消息的发送者')
   }
-  const passive = buildPassiveQQ(ctx, contact.scene, grouping)
+  const passive = buildPassiveQQ(ctx, grouping)
   const send =
     contact.scene === 'friend'
       ? (peer: string, item: SendQQMsg) => ctx.super.messages.sendFriendMsg(peer, item)
@@ -389,26 +410,17 @@ const flushQQ = async (
   for (const item of items.slice(0, maxItems)) {
     passive(item)
     if (!referenceHandled) referenceHandled = attachVisibleReferenceQQ(item, grouping)
-    const res: SendQQMsgResponse = await sendQQWithEventFallback(ctx, contact, send, item)
+    const res = await sendQQWithFallback(ctx, contact, send, item)
     result.rawData.push(res)
   }
   return ctx.handleResponse(result)
 }
 
-/**
- * 发送 QQ 消息，并在平台拒绝 `event_id` 时降级为普通消息重试。
- *
- * QQ 文档说明 `INTERACTION_CREATE.d.id` 可用于被动消息发送，但实测群聊接口会出现
- * 40034025。为了避免按钮回调业务回复把 Karin 命令链路打断，这里只对
- * `event_id` 参数无效做一次无 `event_id` 重试。
- *
- * @param ctx 适配器实例，用于输出降级日志。
- * @param contact 消息目标。
- * @param send 当前场景的发送函数。
- * @param item 即将发送的 QQ 消息体。
- * @returns QQ 消息发送响应。
- */
-const sendQQWithEventFallback = async (
+const keyboardErrors = new Set([304037, 305007, 40034029, 40034125])
+const legacyKeyboardError =
+  /\b305007\b|键盘(?:样式)?(?:参数)?(?:错误|无效)|键盘行\/列超限|不支持\s*(?:键盘|keyboard)|invalid keyboard\b|keyboard(?:\.id)?\s*(?:invalid|错误|不存在)/i
+
+const sendQQWithFallback = async (
   ctx: AdapterQQBot,
   contact: Contact<'friend' | 'group'>,
   send: (peer: string, item: SendQQMsg) => Promise<SendQQMsgResponse>,
@@ -417,48 +429,24 @@ const sendQQWithEventFallback = async (
   try {
     return await send(contact.peer, item)
   } catch (err) {
-    if (item.msg_type === 7 && item.keyboard && isInvalidKeyboardError(err)) {
-      ctx.logger('warn', '富媒体消息附带 keyboard 被 QQ 拒绝，已去掉按钮重试，本条消息将不显示按钮')
-      const retryItem: SendQQMediaMessageRequest = { ...item }
-      delete retryItem.keyboard
-      return send(contact.peer, retryItem)
+    const code = getFailureCode(err)
+    const legacy = code === undefined ? getLegacyErrorMessage(err) : ''
+    const invalidKeyboard = code !== undefined ? keyboardErrors.has(code) : legacyKeyboardError.test(legacy)
+    if (item.msg_type === 7 && item.keyboard && invalidKeyboard) {
+      const media = { ...item }
+      delete media.keyboard
+      ctx.logger('warn', 'QQ 拒绝了富媒体附带的键盘，保留媒体和回复凭证，改为不带按钮发送')
+      return send(contact.peer, media)
     }
-
-    if (!item.event_id || !isInvalidEventIdError(err)) throw err
-
-    ctx.logger('warn', `event_id 被 QQ 拒绝，已改用普通消息重试: ${item.event_id}`)
-    const retryItem: SendQQMsg = { ...item }
-    delete retryItem.event_id
-    delete retryItem.msg_seq
-    return send(contact.peer, retryItem)
+    const invalidEvent = code === 40034025 || /\b40034025\b|请求参数event_id无效/.test(legacy)
+    if (!item.event_id || !invalidEvent) throw err
+    if (!relationsFor(ctx.super.axios).canSendProactively(contact.scene, contact.peer)) throw err
+    const active = { ...item }
+    delete active.event_id
+    delete active.msg_seq
+    ctx.logger('warn', 'QQ 返回 40034025，event_id 无效，改为主动消息发送一次，将占用主动消息额度')
+    return send(contact.peer, active)
   }
-}
-
-/**
- * 判断发送失败是否来自 QQ 对 `keyboard` 的参数校验。
- *
- * 官方文档未声明 `keyboard` 与 `media` 互斥，但实际平台行为无法完全确认，
- * 因此富媒体带按钮失败时基于键盘相关错误码兜底降级，保证图片本身能发出去。
- *
- * @param err 捕获到的发送异常。
- * @returns 是否可以通过移除 `keyboard` 重试。
- */
-const isInvalidKeyboardError = (err: unknown): boolean => {
-  const message = err instanceof Error ? err.message : String(err)
-  return message.includes('305007') || message.includes('键盘') || message.includes('keyboard')
-}
-
-/**
- * 判断发送失败是否来自 QQ 对 `event_id` 的参数校验。
- *
- * 当前错误由 Http 层格式化为普通 Error，因此这里基于官方错误码和中文错误信息兜底识别。
- *
- * @param err 捕获到的发送异常。
- * @returns 是否可以通过移除 `event_id` 重试。
- */
-const isInvalidEventIdError = (err: unknown): boolean => {
-  const message = err instanceof Error ? err.message : String(err)
-  return message.includes('40034025') || message.includes('请求参数event_id无效')
 }
 
 /**
@@ -538,28 +526,15 @@ const nextPassiveMsgSeq = (ctx: AdapterQQBot, grouping: Grouping<'qq'>): number 
 }
 
 /**
- * 构造被动消息附加器（含白名单校验）
+ * 构造被动消息附加器
  */
-const buildPassiveQQ = (ctx: AdapterQQBot, scene: 'friend' | 'group', grouping: Grouping<'qq'>) => {
+const buildPassiveQQ = (ctx: AdapterQQBot, grouping: Grouping<'qq'>) => {
   const source = resolvePassiveQQ(grouping)
   if (!source?.id) return (_item: SendQQMsg) => undefined
 
-  const whitelist = scene === 'friend' ? FRIEND_EVENT_WHITELIST : GROUP_EVENT_WHITELIST
-
-  if (source.type === 'event') {
-    const eventName = source.id.split(':')[0]
-    if (eventName && !whitelist.has(eventName)) {
-      ctx.logger('warn', `跳过无效 event_id: ${source.id}`)
-      return (_item: SendQQMsg) => undefined
-    }
-    return (item: SendQQMsg) => {
-      item.msg_seq = nextPassiveMsgSeq(ctx, grouping)
-      item.event_id = source.id
-    }
-  }
-
   return (item: SendQQMsg) => {
     item.msg_seq = nextPassiveMsgSeq(ctx, grouping)
-    item.msg_id = source.id
+    if (source.type === 'event') item.event_id = source.id
+    else item.msg_id = source.id
   }
 }

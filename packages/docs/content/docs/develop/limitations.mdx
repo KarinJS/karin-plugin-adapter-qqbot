@@ -15,7 +15,7 @@ QQ 官方 Bot API 和 OneBot 不对等。下面这些方法保留了签名，调
 | `getForwardMsg`  | 不支持获取合并转发消息                      |
 | `setMsgReaction` | 不支持设置消息表情回应                      |
 | `sendLike`       | 不支持发送好友赞                            |
-| `pokeUser`       | 不支持戳一戳                                |
+| `pokeUser`       | 只接收戳一戳通知，不支持主动发送            |
 | `getHistoryMsg`  | 仅支持按 `message_id`，不支持 `message_seq` |
 
 ## 群与好友
@@ -60,6 +60,6 @@ QQ 官方 Bot API 和 OneBot 不对等。下面这些方法保留了签名，调
 
 - 用户信息。`getStrangerInfo` 可查询与机器人存在好友关系的用户；无好友关系或接口查询失败时，返回已知昵称或空昵称。头像通过 `getAvatarUrl` 获取，其他官方资料通过 `bot.super.meta.getUserInfo` 获取。
 - 群踢人。官方没有踢人理由字段，`kickReason` 只写日志；`rejectAddRequest=true` 时先移除，再调用仍需内邀权限的群黑名单接口。移除失败、拉黑失败均会抛错；拉黑失败不撤销已经完成的移除。
-- 频道 Markdown。没开通内邀时降级成普通消息，按钮丢失。
+- 频道 Markdown。需要内邀开通；权限失败时当前消息改走一次普通频道消息，后续文本和图片消息改走普通频道消息，按钮会跳过并告警。
 - 群头像。官方没有接口，`getGroupAvatarUrl` 用 QQ 群头像 CDN 兜底。
 - 用户头像。优先使用消息事件或用户资料接口中的原图；无头像且用户资料查询失败时使用 CDN 兜底。`size` 只影响兜底地址。

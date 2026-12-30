@@ -1,4 +1,5 @@
 import { Http } from './http'
+import { relationsFor } from './send-policy'
 import type {
   GetMeResponse,
   QQUserInfoResponse,
@@ -17,8 +18,14 @@ export class MetaApi extends Http {
   }
 
   /** 用户基本信息；用户需与机器人存在好友关系，否则平台返回 40184001。 */
-  getUserInfo(userOpenid: string): Promise<QQUserInfoResponse> {
-    return this.get(`/v2/users/${userOpenid}/info`)
+  async getUserInfo(userOpenid: string): Promise<QQUserInfoResponse> {
+    const info = await this.get<QQUserInfoResponse>(`/v2/users/${userOpenid}/info`)
+    const relations = relationsFor(this.axios)
+    relations.restore('friend', userOpenid)
+    if (typeof info.allow_proactive_msg === 'boolean') {
+      relations.setProactive('friend', userOpenid, info.allow_proactive_msg)
+    }
+    return info
   }
 
   /** 创建频道私信会话 */

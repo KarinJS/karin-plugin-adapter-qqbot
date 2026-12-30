@@ -1,6 +1,8 @@
 import type { AdapterQQBot } from '@/core/adapter/base'
 import { cacheJoinRequest } from '@/core/adapter/join-request-cache'
-import { cacheUserProfile, clearGroupMemberProfile, clearUserProfile } from '@/core/adapter/profiles'
+import { cacheUserProfile, clearGroupMemberProfile } from '@/core/adapter/profiles'
+import { relationsFor } from '@/core/api/send-policy'
+import { retiredGroupEvent } from '@/core/api/retired'
 import {
   karin,
   SrcReply,
@@ -37,6 +39,7 @@ import type {
  * @param event 事件
  */
 export const onGroupAddRobot = (client: AdapterQQBot, event: GroupAddRobotEvent) => {
+  relationsFor(client.super.axios).restore('group', event.d.group_openid)
   const selfId = client.selfId
   const userId = event.d.op_member_openid
   const groupId = event.d.group_openid
@@ -63,7 +66,7 @@ export const onGroupAddRobot = (client: AdapterQQBot, event: GroupAddRobotEvent)
  * @param event 事件
  */
 export const onGroupDelRobot = (client: AdapterQQBot, event: GroupDelRobotEvent) => {
-  clearGroupMemberProfile(client, event.d.group_openid)
+  relationsFor(client.super.axios).invalidate('group', event.d.group_openid)
   const selfId = client.selfId
   const userId = event.d.op_member_openid
   const groupId = event.d.group_openid
@@ -158,30 +161,19 @@ export const onGroupMemberRoleChange = (client: AdapterQQBot, event: GroupMember
   })
 }
 
-/**
- * 群聊接受机器人主动消息
- * @param client 机器人实例
- * @param event 事件
- */
-export const onGroupMsgReceive = (client: AdapterQQBot, event: GroupMsgReceiveEvent) => {
-  const groupId = event.d.group_openid
-  const userId = event.d.op_member_openid
-  client.logger('mark', `群聊 ${groupId} 已允许机器人主动发送消息 操作人: ${userId}`)
+/** @deprecated 已下线，改用 onGroupBotRecvScopeChange。 */
+export const onGroupMsgReceive = (_client: AdapterQQBot, _event: GroupMsgReceiveEvent): never => {
+  return retiredGroupEvent('GROUP_MSG_RECEIVE')
 }
 
-/**
- * 群聊拒绝机器人主动消息
- * @param client 机器人实例
- * @param event 事件
- */
-export const onGroupMsgReject = (client: AdapterQQBot, event: GroupMsgRejectEvent) => {
-  const groupId = event.d.group_openid
-  const userId = event.d.op_member_openid
-  client.logger('mark', `群聊 ${groupId} 已拒绝机器人主动发送消息 操作人: ${userId}`)
+/** @deprecated 已下线，改用 onGroupBotRecvScopeChange。 */
+export const onGroupMsgReject = (_client: AdapterQQBot, _event: GroupMsgRejectEvent): never => {
+  return retiredGroupEvent('GROUP_MSG_REJECT')
 }
 
 /** 机器人群内主动消息开关变更。 */
 export const onGroupBotProactiveMsgChange = (client: AdapterQQBot, event: GroupBotProactiveMsgChangeEvent) => {
+  relationsFor(client.super.axios).setProactive('group', event.d.group_openid, event.d.allow_proactive_msg)
   const state = event.d.allow_proactive_msg ? '已开启' : '已关闭'
   client.logger(
     'mark',
@@ -219,6 +211,7 @@ export const onGroupBotPermissionChange = (client: AdapterQQBot, event: GroupBot
 export const onFriendAdd = (client: AdapterQQBot, event: FriendAddEvent) => {
   const selfId = client.selfId
   const userId = event.d.openid
+  relationsFor(client.super.axios).restore('friend', userId)
   const contact = karin.contactFriend(userId)
   const sender = karin.friendSender(userId, '')
   const eventId = event.id
@@ -242,7 +235,7 @@ export const onFriendAdd = (client: AdapterQQBot, event: FriendAddEvent) => {
  * @param event 事件
  */
 export const onFriendDel = (client: AdapterQQBot, event: FriendDelEvent) => {
-  clearUserProfile(client, event.d.openid)
+  relationsFor(client.super.axios).invalidate('friend', event.d.openid)
   const selfId = client.selfId
   const userId = event.d.openid
   const contact = karin.contactFriend(userId)
@@ -269,6 +262,7 @@ export const onFriendDel = (client: AdapterQQBot, event: FriendDelEvent) => {
  */
 export const onC2CMsgReceive = (client: AdapterQQBot, event: C2CMsgReceiveEvent) => {
   const userId = event.d.openid
+  relationsFor(client.super.axios).setProactive('friend', userId, true)
   client.logger('mark', `好友 ${userId} 已允许机器人主动发送消息`)
 }
 
@@ -279,6 +273,7 @@ export const onC2CMsgReceive = (client: AdapterQQBot, event: C2CMsgReceiveEvent)
  */
 export const onC2CMsgReject = (client: AdapterQQBot, event: C2CMsgRejectEvent) => {
   const userId = event.d.openid
+  relationsFor(client.super.axios).setProactive('friend', userId, false)
   client.logger('mark', `好友 ${userId} 已拒绝机器人主动发送消息`)
 }
 

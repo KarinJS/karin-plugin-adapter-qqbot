@@ -1,4 +1,5 @@
 import { Http } from './http'
+import { relationsFor } from './send-policy'
 import { MAX_GROUP_CURSOR_LIMIT } from '@/core/constants'
 import type {
   QQGroupInfoResponse,
@@ -24,7 +25,7 @@ import type {
 /**
  * QQ 群信息与群成员管理接口
  *
- * 部分接口需平台白名单，未开通时返回 11253；成员列表、详情和黑名单仍处于内邀。
+ * 成员列表、详情和黑名单仍在内邀接入，11253 表示应用无接口访问权限。
  * API 1.50.0 的批量移除接口检查群主和 Web 管理端的“移除群成员”权限开关，
  * 对应错误码为 40103012 / 40103011，不能将所有群管理接口视为同一权限范围。
  */
@@ -40,11 +41,17 @@ export class GroupsApi extends Http {
 
   /**
    * 获取机器人在群内的状态（角色、入群时间、消息设置及管理员权限）
-   * 官方限频为 30 QPM
+   * 官方限频为 30 QPS
    * @param groupOpenid 群 openid
    */
-  getBotState(groupOpenid: string): Promise<GroupBotStateResponse> {
-    return this.get(`/v2/groups/${groupOpenid}/bot_state`)
+  async getBotState(groupOpenid: string): Promise<GroupBotStateResponse> {
+    const state = await this.get<GroupBotStateResponse>(`/v2/groups/${groupOpenid}/bot_state`)
+    const relations = relationsFor(this.axios)
+    if (state.member_openid) relations.restore('group', groupOpenid)
+    if (typeof state.allow_proactive_msg === 'boolean') {
+      relations.setProactive('group', groupOpenid, state.allow_proactive_msg)
+    }
+    return state
   }
 
   /**

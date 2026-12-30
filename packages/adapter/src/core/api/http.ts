@@ -1,10 +1,33 @@
-import axios, { AxiosError } from 'node-karin/axios'
+import { Stream } from 'node:stream'
+import axios from 'node-karin/axios'
 import lodash from 'node-karin/lodash'
-import { formatOpenAPIError } from './error'
-import type { AxiosRequestConfig, AxiosResponse } from 'node-karin/axios'
+import { formatOpenAPIError, getOpenAPIErrorCode, OpenAPIError } from './error'
+import { QQAPIBASEURL } from '@/core/constants/api'
+import { refreshExpiredToken } from '@/core/internal/axios'
+import { assertAvailableRoute } from './retired'
+import { relationsFor } from './send-policy'
+import type { AxiosError, AxiosRequestConfig, AxiosResponse } from 'node-karin/axios'
 import type { createAxiosInstance } from '@/core/internal/axios'
 
 export type AxiosInstance = ReturnType<typeof createAxiosInstance>
+
+const guardedClients = new WeakSet<AxiosInstance>()
+
+const requestUrl = ({ url = '', baseURL, allowAbsoluteUrls }: AxiosRequestConfig): string => {
+  if (!baseURL || baseURL === QQAPIBASEURL) return url
+  return axios.getUri({ url, baseURL, allowAbsoluteUrls })
+}
+
+const checkRequest = (client: AxiosInstance, method = 'GET', path = '', body?: unknown) => {
+  assertAvailableRoute(method, path)
+  if (method.toUpperCase() === 'POST') relationsFor(client).assertSendRequest(path, body)
+}
+
+const successfulBusinessCodes = new Set([304023, 304024, 40034120, 40073003])
+
+const isSuccessfulBusinessResponse = (status: number, code?: number): boolean => {
+  return status === 201 || status === 202 || (status === 200 && code !== undefined && successfulBusinessCodes.has(code))
+}
 
 /**
  * 单次请求的可选配置。
@@ -41,42 +64,47 @@ const toAxiosConfig = (options?: RequestOptions): AxiosRequestConfig => {
  * 包装 axios 错误为可读多行 message
  * 如果响应中包含 QQ 官方错误码(err_code)，会自动映射为中文描述
  */
-const formatError = (path: string, options: unknown, err: unknown): Error => {
-  if (axios.isAxiosError(err)) {
-    const response = (err as AxiosError).response
-    const status = response?.status ?? 0
-    const data = response?.data as Record<string, unknown> | undefined
-
-    // 尝试提取 QQ 官方错误码（新版文档字段为 err_code，兼容旧版 code）
-    const code =
-      typeof data?.err_code === 'number' ? data.err_code : typeof data?.code === 'number' ? data.code : undefined
-    const msg = typeof data?.message === 'string' ? data.message : undefined
-    const traceId = typeof data?.trace_id === 'string' ? data.trace_id : undefined
-
-    const lines: string[] = []
-    lines.push('[axios] 请求失败')
-    lines.push(`请求路径: ${path}`)
-    lines.push(`请求数据: ${lodash.truncate(JSON.stringify(redactRequestData(options)), { length: 500 })}`)
-    if (!response) {
-      const reason = [err.code, err.message].filter(Boolean).join(' | ')
-      if (reason) lines.push(`请求错误: ${reason}`)
-    }
-
-    // 使用映射表格式化错误
-    if (code !== undefined || status > 0) {
-      lines.push(`错误详情: ${formatOpenAPIError(status, code, msg)}`)
-    }
-    if (traceId) {
-      lines.push(`TraceID: ${traceId}`)
-    }
-
-    // 原始响应数据兜底
-    lines.push(`响应数据: ${JSON.stringify(data)}`)
-
-    return new Error(lines.join('\n'))
+const formatError = (
+  path: string,
+  body: unknown,
+  response: AxiosResponse | undefined,
+  code: number | undefined,
+  error?: AxiosError
+): OpenAPIError => {
+  const status = response?.status ?? 0
+  const data = response?.data as Record<string, unknown> | undefined
+  const headers = response?.headers
+  const traceHeader = typeof headers?.get === 'function' ? headers.get('X-Tps-trace-ID') : headers?.['x-tps-trace-id']
+  const traceId =
+    typeof data?.trace_id === 'string' ? data.trace_id : typeof traceHeader === 'string' ? traceHeader : undefined
+  const lines = ['[axios] 请求失败', `请求路径: ${path}`]
+  if (body !== undefined) {
+    lines.push(`请求数据: ${lodash.truncate(JSON.stringify(redactRequestData(body)), { length: 500 })}`)
   }
-  if (err instanceof Error) return err
-  return new Error(typeof err === 'string' ? err : JSON.stringify(err))
+  if (response) {
+    const message = typeof data?.message === 'string' ? data.message : undefined
+    lines.push(`错误详情: ${formatOpenAPIError(status, code, message)}`)
+    if (traceId) lines.push(`TraceID: ${traceId}`)
+    lines.push(`响应数据: ${JSON.stringify(data)}`)
+  } else if (error) {
+    lines.push(`请求错误: ${[error.code, error.message].filter(Boolean).join(' | ')}`)
+  }
+  return new OpenAPIError(lines.join('\n'), status, code, traceId)
+}
+
+const delay = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds))
+
+const canRetryServerError = (method: string, pathname: string, body: unknown): boolean => {
+  if (method === 'GET' || method === 'HEAD') return true
+  if (
+    method !== 'POST' ||
+    !/^\/v2\/(?:users\/[^/]+\/(?:stream_)?messages|groups\/[^/]+\/messages)\/?$/.test(pathname)
+  ) {
+    return false
+  }
+  if (!body || typeof body !== 'object' || !('msg_id' in body) || !('msg_seq' in body)) return false
+  if ('event_id' in body && body.event_id) return false
+  return typeof body.msg_id === 'string' && body.msg_id.length > 0 && Number.isInteger(body.msg_seq)
 }
 
 /**
@@ -86,6 +114,7 @@ const formatError = (path: string, options: unknown, err: unknown): Error => {
  */
 const redactRequestData = (value: unknown): unknown => {
   if (!value || typeof value !== 'object') return value
+  if (value instanceof Stream || Buffer.isBuffer(value)) return '<binary>'
   if (Array.isArray(value)) return value.map((item) => redactRequestData(item))
 
   const source = value as Record<string, unknown>
@@ -107,51 +136,99 @@ const redactRequestData = (value: unknown): unknown => {
  * 需要给下游插件开放的裸请求入口见 {@link RequestApi}。
  */
 export class Http {
-  constructor(public readonly axios: AxiosInstance) {}
+  constructor(public readonly axios: AxiosInstance) {
+    if (!axios.interceptors || guardedClients.has(axios)) return
+    axios.interceptors.request.use((config) => {
+      checkRequest(axios, config.method, requestUrl(config), config.data)
+      return config
+    })
+    guardedClients.add(axios)
+  }
+
+  private async execute<T>(
+    method: string,
+    path: string,
+    body: unknown,
+    run: () => Promise<AxiosResponse<T>>,
+    raw = false
+  ): Promise<AxiosResponse<T>> {
+    let serverRetries = 0
+    let tokenRetried = false
+
+    while (true) {
+      if (!guardedClients.has(this.axios)) checkRequest(this.axios, method, path, body)
+      let response: AxiosResponse<T> | undefined
+      let requestError: AxiosError | undefined
+      try {
+        response = await run()
+      } catch (err) {
+        if (!axios.isAxiosError<T>(err) || axios.isCancel(err)) throw err
+        requestError = err
+        response = err.response
+      }
+
+      const errCode = getOpenAPIErrorCode(response?.data)
+      if (
+        response &&
+        ((!requestError && (raw || !errCode)) || isSuccessfulBusinessResponse(response.status, errCode))
+      ) {
+        return response
+      }
+
+      const config = response?.config ?? requestError?.config
+      const url = new URL(config?.url ? requestUrl(config) : path, QQAPIBASEURL)
+      if (url.origin !== QQAPIBASEURL) {
+        if (response && !requestError) return response
+        throw formatError(path, body, response, errCode, requestError)
+      }
+      const replayable = !config?.signal?.aborted && !(body instanceof Stream)
+      if (errCode === 40011027 && !tokenRetried && replayable) {
+        tokenRetried = await refreshExpiredToken(this.axios, config?.headers?.Authorization)
+        if (tokenRetried) continue
+      }
+
+      if (
+        errCode !== undefined &&
+        errCode >= 50000000 &&
+        errCode <= 59999999 &&
+        serverRetries < 3 &&
+        replayable &&
+        canRetryServerError(method, url.pathname, body)
+      ) {
+        await delay(1000 * 2 ** serverRetries + Math.floor(Math.random() * 1000))
+        serverRetries += 1
+        continue
+      }
+      if (errCode) relationsFor(this.axios).recordFailure(url, errCode, config?.params?.user_id)
+      throw formatError(path, body, response, errCode, requestError)
+    }
+  }
 
   protected async get<T>(path: string, options?: RequestOptions): Promise<T> {
-    try {
-      const { data } = await this.axios.get(path, toAxiosConfig(options))
-      return data
-    } catch (err) {
-      throw formatError(path, undefined, err)
-    }
+    const { data } = await this.execute('GET', path, undefined, () => this.axios.get(path, toAxiosConfig(options)))
+    return data
   }
 
   protected async post<T>(path: string, body: unknown = {}, options?: RequestOptions): Promise<T> {
-    try {
-      const { data } = await this.axios.post(path, body, toAxiosConfig(options))
-      return data
-    } catch (err) {
-      throw formatError(path, body, err)
-    }
+    const { data } = await this.execute('POST', path, body, () => this.axios.post(path, body, toAxiosConfig(options)))
+    return data
   }
 
   protected async put<T>(path: string, body: unknown = {}, options?: RequestOptions): Promise<T> {
-    try {
-      const { data } = await this.axios.put(path, body, toAxiosConfig(options))
-      return data
-    } catch (err) {
-      throw formatError(path, body, err)
-    }
+    const { data } = await this.execute('PUT', path, body, () => this.axios.put(path, body, toAxiosConfig(options)))
+    return data
   }
 
   protected async patch<T>(path: string, body: unknown = {}, options?: RequestOptions): Promise<T> {
-    try {
-      const { data } = await this.axios.patch(path, body, toAxiosConfig(options))
-      return data
-    } catch (err) {
-      throw formatError(path, body, err)
-    }
+    const { data } = await this.execute('PATCH', path, body, () => this.axios.patch(path, body, toAxiosConfig(options)))
+    return data
   }
 
   protected async delete<T>(path: string, options?: RequestOptions): Promise<T> {
-    try {
-      const { data } = await this.axios.delete(path, toAxiosConfig(options))
-      return data
-    } catch (err) {
-      throw formatError(path, undefined, err)
-    }
+    const { data } = await this.execute('DELETE', path, undefined, () =>
+      this.axios.delete(path, toAxiosConfig(options))
+    )
+    return data
   }
 
   /**
@@ -161,13 +238,9 @@ export class Http {
    * @returns 响应体 `data`。
    */
   protected async request<T>(config: AxiosRequestConfig): Promise<T> {
-    const label = `${String(config.method ?? 'GET').toUpperCase()} ${config.url ?? ''}`
-    try {
-      const { data } = await this.axios.request<T>(config)
-      return data
-    } catch (err) {
-      throw formatError(label, config.data, err)
-    }
+    const method = String(config.method ?? 'GET').toUpperCase()
+    const { data } = await this.execute(method, config.url ?? '', config.data, () => this.axios.request<T>(config))
+    return data
   }
 
   /**
@@ -179,11 +252,7 @@ export class Http {
    * @returns 完整 axios 响应。
    */
   protected async requestRaw<T>(config: AxiosRequestConfig): Promise<AxiosResponse<T>> {
-    const label = `${String(config.method ?? 'GET').toUpperCase()} ${config.url ?? ''}`
-    try {
-      return await this.axios.request<T>(config)
-    } catch (err) {
-      throw formatError(label, config.data, err)
-    }
+    const method = String(config.method ?? 'GET').toUpperCase()
+    return this.execute(method, config.url ?? '', config.data, () => this.axios.request<T>(config), true)
   }
 }

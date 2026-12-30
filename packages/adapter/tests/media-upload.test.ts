@@ -139,6 +139,170 @@ describe('MediaApi.uploadFallback', () => {
       vi.useRealTimers()
     }
   })
+
+  it('retries structured 40093001 responses and preserves TraceID', async () => {
+    const put = vi.spyOn(axios, 'put').mockResolvedValue({} as never)
+    let finishes = 0
+    const post = vi.fn(async (requestPath: string) => {
+      if (requestPath.endsWith('/upload_prepare'))
+        return {
+          data: {
+            upload_id: 'upload-structured',
+            block_size: '8',
+            parts: [{ index: 0, block_size: '8', presigned_url: 'https://upload.example/0' }],
+            upload_config: { concurrency: 1, retry_timeout: 1, retry_delay: 0 },
+          },
+        }
+      if (requestPath.endsWith('/upload_part_finish') && ++finishes === 1)
+        return { data: { err_code: 40093001, trace_id: 'part-trace', message: 'temporary transfer failure' } }
+      return { data: { file_uuid: 'file-structured', file_info: 'FI', ttl: 60 } }
+    })
+    const api = new MediaApi({ post } as unknown as AxiosInstance)
+    try {
+      await expect(
+        api.uploadFallback('user', 'peer', 'image', 'base64://iVBORw0KGgo=', false, 'image.png', true)
+      ).resolves.toMatchObject({ file_info: 'FI' })
+      expect(finishes).toBe(2)
+      expect(post.mock.calls[1][0]).toContain('/upload_part_finish')
+    } finally {
+      put.mockRestore()
+    }
+  })
+
+  it('preserves the quota error and trace ID without restarting the upload', async () => {
+    const post = vi.fn().mockResolvedValue({ data: { err_code: 40093002, trace_id: 'quota-trace' } })
+    const api = new MediaApi({ post } as unknown as AxiosInstance)
+    await expect(
+      api.uploadFallback('group', 'peer', 'image', 'base64://iVBORw0KGgo=', false, 'image.png', true)
+    ).rejects.toMatchObject({
+      errCode: 40093002,
+      traceId: 'quota-trace',
+      message: expect.stringContaining('QQ 大文件上传额度已达上限，图片暂时无法通过 fallback 直传：image.png (8B)'),
+    })
+    expect(post).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not retry the final direct-send request', async () => {
+    const put = vi.spyOn(axios, 'put').mockResolvedValue({} as never)
+    let files = 0
+    const post = vi.fn(async (requestPath: string) => {
+      if (requestPath.endsWith('/upload_prepare'))
+        return {
+          data: {
+            upload_id: 'upload-direct',
+            block_size: '8',
+            parts: [{ index: 0, block_size: '8', presigned_url: 'https://upload.example/0' }],
+            upload_config: { concurrency: 1 },
+          },
+        }
+      if (requestPath.endsWith('/upload_part_finish')) return { data: {} }
+      files += 1
+      return { data: { err_code: 850027, message: 'timeout' } }
+    })
+    const api = new MediaApi({ post } as unknown as AxiosInstance)
+    try {
+      await expect(
+        api.uploadFallback('group', 'peer', 'image', 'base64://iVBORw0KGgo=', true, 'image.png', true)
+      ).rejects.toMatchObject({ errCode: 850027 })
+      expect(files).toBe(1)
+    } finally {
+      put.mockRestore()
+    }
+  })
+
+  it.each([
+    [850026, false],
+    [40034001, false],
+    [40083001, false],
+    [40093007, false],
+    [40093010, false],
+    [850026, true],
+    [40034001, true],
+    [40083001, true],
+    [40093007, true],
+    [40093010, true],
+  ] as const)('changes source for URL error %i while preserving srv_send_msg=%s', async (code, direct) => {
+    const downloaded = Buffer.from('image bytes')
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: downloaded } as never)
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { err_code: code, message: 'download failed' } })
+      .mockResolvedValueOnce({ data: { file_info: 'FI', ttl: 60 } })
+    const api = new MediaApi({ post } as unknown as AxiosInstance)
+    const url = 'https://example.com/image.png'
+
+    try {
+      await expect(api.upload('user', 'peer-openid', 'image', url, direct, 'photo.png')).resolves.toMatchObject({
+        file_info: 'FI',
+      })
+      expect(get).toHaveBeenCalledExactlyOnceWith(url, expect.objectContaining({ responseType: 'arraybuffer' }))
+      expect(post).toHaveBeenCalledTimes(2)
+      const params = { file_name: 'photo.png', file_type: 1, srv_send_msg: direct }
+      expect(post.mock.calls[0][1]).toEqual({ ...params, url })
+      expect(post.mock.calls[1][1]).toEqual({ ...params, file_data: downloaded.toString('base64') })
+    } finally {
+      get.mockRestore()
+    }
+  })
+
+  it('retains the binary fallback for legacy URL upload failures without replaying direct sends', async () => {
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: Buffer.from('photo') } as never)
+    const failure = new Error('URL upload failed')
+    const post = vi
+      .fn()
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ data: { file_info: 'FI' } })
+      .mockRejectedValueOnce(failure)
+    const api = new MediaApi({ post } as unknown as AxiosInstance)
+    const url = 'https://example.com/photo.png'
+    try {
+      await expect(api.upload('user', 'user', 'image', url)).resolves.toEqual({ file_info: 'FI' })
+      expect(post.mock.calls[1][1]).toMatchObject({ file_data: Buffer.from('photo').toString('base64') })
+      await expect(api.upload('user', 'user', 'image', url, true)).rejects.toBe(failure)
+      expect(get).toHaveBeenCalledTimes(1)
+      expect(post).toHaveBeenCalledTimes(3)
+    } finally {
+      get.mockRestore()
+    }
+  })
+
+  it.each([850027, 40093001, 50011001])(
+    'does not replay a URL direct-send with an uncertain result (%i)',
+    async (code) => {
+      const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: Buffer.from('image bytes') } as never)
+      const post = vi.fn().mockResolvedValue({ data: { err_code: code, message: 'timeout' } })
+      const api = new MediaApi({ post } as unknown as AxiosInstance)
+
+      try {
+        await expect(
+          api.upload('user', 'peer-openid', 'image', 'https://example.com/image.png', true)
+        ).rejects.toMatchObject({
+          errCode: code,
+        })
+        expect(post).toHaveBeenCalledTimes(1)
+        expect(get).not.toHaveBeenCalled()
+      } finally {
+        get.mockRestore()
+      }
+    }
+  )
+
+  it('does not download a URL for an unrelated business error', async () => {
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: Buffer.from('image bytes') } as never)
+    const post = vi.fn().mockResolvedValue({ data: { err_code: 40034002, message: 'unsupported format' } })
+    const api = new MediaApi({ post } as unknown as AxiosInstance)
+
+    try {
+      await expect(api.upload('user', 'peer-openid', 'image', 'https://example.com/image.png')).rejects.toMatchObject({
+        errCode: 40034002,
+      })
+      expect(post).toHaveBeenCalledTimes(1)
+      expect(get).not.toHaveBeenCalled()
+    } finally {
+      get.mockRestore()
+    }
+  })
+
   it('includes file_name when uploading an image as binary data', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'qqbot-media-'))
     tempDirs.push(dir)

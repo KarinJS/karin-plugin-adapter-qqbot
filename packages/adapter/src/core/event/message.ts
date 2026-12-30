@@ -5,6 +5,8 @@ import {
   senderGroup,
   createGroupMessage,
   createFriendMessage,
+  createGroupPokeNotice,
+  createPrivatePokeNotice,
   createGuildMessage,
   createDirectMessage,
 } from 'node-karin'
@@ -16,8 +18,9 @@ import {
   getUserProfile,
 } from '@/core/adapter/profiles'
 import type { AdapterQQBot } from '@/core/adapter/base'
-import type { C2CMsgEvent, DirectMsgEvent, GroupMsgEvent, GuildMsgEvent } from '@/types/event'
+import type { C2CMsgEvent, DirectMsgEvent, GroupMsgEvent, GroupNudgeUser, GuildMsgEvent } from '@/types/event'
 import type { Contact, ElementTypes, Sender } from 'node-karin'
+import { relationsFor } from '@/core/api/send-policy'
 
 /** 群消息事件转换选项。 */
 interface GroupOptions {
@@ -105,19 +108,34 @@ const normalizeQuickReplyReference = (
   })
 }
 
+const pokeContent = (operatorId: string, targetId: string, action: string) => ({
+  operatorId,
+  targetId,
+  action: action || '戳一戳',
+  actionImage: '',
+  suffix: '',
+})
+
+const groupPokeId = (client: AdapterQQBot, user: GroupNudgeUser): string => {
+  const openid = user.member_openid || user.id
+  return user.is_you || openid === client.selfSubId('id') ? client.selfId : openid
+}
+
 /**
  * 群消息（@机器人 / 普通消息合并入口）
  */
 export const onGroupMsg = (client: AdapterQQBot, ev: GroupMsgEvent, opts: GroupOptions) => {
   const selfId = client.selfId
-  const userId = ev.d.author.member_openid || ev.d.author.id
+  const nudge = ev.d.message_type === 104 && ev.d.nudge?.from && ev.d.nudge.to ? ev.d.nudge : undefined
+  const userId = nudge ? groupPokeId(client, nudge.from) : ev.d.author.member_openid || ev.d.author.id
   const groupId = ev.d.group_openid || ev.d.group_id || ''
+  relationsFor(client.super.axios).restore('group', groupId)
   cacheUserProfile(client, userId, {
-    nick: ev.d.author.username || undefined,
+    nick: nudge?.from.username || ev.d.author.username || undefined,
     avatar: ev.d.author.avatar || undefined,
   })
   cacheGroupMemberProfile(client, groupId, userId, {
-    card: ev.d.author.member_nickname,
+    card: nudge?.from.member_nickname ?? ev.d.author.member_nickname,
   })
   ev.d.mentions?.forEach((m) => {
     if (m.scope === 'all' || m.scope === 'everyone') return
@@ -135,9 +153,9 @@ export const onGroupMsg = (client: AdapterQQBot, ev: GroupMsgEvent, opts: GroupO
     role: ev.d.author.member_role ?? 'unknown',
     card: member?.card,
   })
-  const elements = convertToKarin(selfId, ev, client.selfSubId('id'), {
-    forceAtSelf: opts.forceAtSelf,
-  })
+  const elements: ElementTypes[] = nudge
+    ? [segment.text(ev.d.content)]
+    : convertToKarin(selfId, ev, client.selfSubId('id'), { forceAtSelf: opts.forceAtSelf })
   const messageIndex = getMessageSceneIndex(ev.d.message_scene, 'msg_idx')
   const referenceIndex = getMessageSceneIndex(ev.d.message_scene, 'ref_msg_idx')
   // Karin 侧 messageId 保持 QQ 官方唯一 ID；msg_idx/REFIDX 只作为引用索引和查询 alias。
@@ -169,6 +187,19 @@ export const onGroupMsg = (client: AdapterQQBot, ev: GroupMsgEvent, opts: GroupO
     })
   }
 
+  if (nudge) {
+    return createGroupPokeNotice({
+      bot: client,
+      eventId: ev.id,
+      rawEvent: ev,
+      time,
+      contact,
+      sender,
+      content: pokeContent(userId, groupPokeId(client, nudge.to), nudge.action),
+      srcReply: (elements) => client.sendMsg(contact, [...elements, segment.pasmsg(ev.d.id)]),
+    })
+  }
+
   const e = createGroupMessage({
     bot: client,
     elements,
@@ -194,15 +225,19 @@ export const onGroupMsg = (client: AdapterQQBot, ev: GroupMsgEvent, opts: GroupO
  */
 export const onFriendMsg = (client: AdapterQQBot, ev: C2CMsgEvent) => {
   const selfId = client.selfId
-  const userId = ev.d.author.user_openid || ev.d.author.id
+  const nudge = ev.d.message_type === 104 && ev.d.nudge?.from && ev.d.nudge.to ? ev.d.nudge : undefined
+  const userId = nudge?.from.user_openid || nudge?.from.id || ev.d.author.user_openid || ev.d.author.id
+  relationsFor(client.super.axios).restore('friend', userId)
   cacheUserProfile(client, userId, {
-    nick: ev.d.author.username || undefined,
+    nick: nudge?.from.username || ev.d.author.username || undefined,
     avatar: ev.d.author.avatar || undefined,
   })
   const username = getUserProfile(client, userId)?.nick ?? client.nicknameCache.get(userId) ?? ''
   const contact = karin.contactFriend(userId)
   const sender = karin.friendSender(userId, username)
-  const elements = convertToKarin(selfId, ev, client.selfSubId('id'))
+  const elements: ElementTypes[] = nudge
+    ? [segment.text(ev.d.content)]
+    : convertToKarin(selfId, ev, client.selfSubId('id'))
   const messageIndex = getMessageSceneIndex(ev.d.message_scene, 'msg_idx')
   const referenceIndex = getMessageSceneIndex(ev.d.message_scene, 'ref_msg_idx')
   // Karin 侧 messageId 保持 QQ 官方唯一 ID；msg_idx/REFIDX 只作为引用索引和查询 alias。
@@ -231,6 +266,19 @@ export const onFriendMsg = (client: AdapterQQBot, ev: C2CMsgEvent) => {
       contact,
       sender: karin.friendSender('', reference.author?.username || ''),
       elements: convertReferenceToKarin(selfId, ev, client.selfSubId('id'), reference),
+    })
+  }
+
+  if (nudge) {
+    return createPrivatePokeNotice({
+      bot: client,
+      eventId: ev.id,
+      rawEvent: ev,
+      time,
+      contact,
+      sender,
+      content: pokeContent(userId, selfId, nudge.action),
+      srcReply: (elements) => client.sendMsg(contact, [...elements, segment.pasmsg(ev.d.id)]),
     })
   }
 

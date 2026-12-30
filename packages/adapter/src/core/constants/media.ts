@@ -66,7 +66,7 @@ export const PART_FINISH_BASE_DELAY = 1000
 export const PART_FINISH_RETRYABLE_CODES = new Set([40093001])
 
 /** 服务端未返回 retry_timeout 时，持续重试的默认时间。 */
-export const PART_FINISH_DEFAULT_RETRY_TIMEOUT = 2 * 60 * 1000
+export const PART_FINISH_DEFAULT_RETRY_TIMEOUT = 5 * 60 * 1000
 
 /** 持续重试窗口上限，避免服务端返回异常值导致任务长时间占用。 */
 export const PART_FINISH_MAX_RETRY_TIMEOUT = 10 * 60 * 1000
