@@ -84,7 +84,7 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/info
 
 |错误码|描述|排查建议|
 |---|---|---|
-|11253|应用无接口访问权限|该接口仅白名单机器人可用，请联系平台运营申请权限|
+|40011028|请求的资源不存在(用户/群已注销)||
 
 ← [单聊消息接收关闭](/wiki/develop/api-v2/autogen/event/c2c_msg_reject.html) [查询群公告列表](/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.html) →
 

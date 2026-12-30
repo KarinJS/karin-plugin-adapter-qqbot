@@ -108,7 +108,7 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/members?cursor=
 
 |错误码|描述|排查建议|
 |---|---|---|
-|11253|应用无接口访问权限|该接口仅白名单机器人可用，请联系平台运营申请权限|
+|11253|应用无接口访问权限||
 
 ← [修改入群自动审批策略的白名单号码](/wiki/develop/api-v2/autogen/api/v2_groups_join_approval_strategy_strategy_id_whitelist_users.post.html) [获取群成员信息](/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_members_member_openid.get.html) →
 

@@ -73,7 +73,7 @@ QQ机器人开放平台支持通过使用HTTP接口接收事件。开发者可�
 
 开发者需要提供一个HTTPS回调地址。并选定监听的事件类型。开放平台会将事件通过回调的方式推送给机器人。
 
-![event_subscription](https://qq-ai.cdn-go.cn/web/bot-docs/-/v1.55.0/assets/img/webhook_new.b24ed4d6.png)
+![event_subscription](https://qq-ai.cdn-go.cn/web/bot-docs/-/v1.57.0/assets/img/webhook_new.b24ed4d6.png)
 
 配置回调地址后，开放平台会对回调地址进行验证：
 
@@ -450,8 +450,7 @@ GROUP_AND_C2C_EVENT (1 << 25)
   - GROUP_AT_MESSAGE_CREATE // 用户在群里@机器人时收到的消息
   - GROUP_ADD_ROBOT         // 机器人被添加到群聊
   - GROUP_DEL_ROBOT         // 机器人被移出群聊
-  - GROUP_MSG_REJECT        // 群管理员主动在机器人资料页操作关闭通知
-  - GROUP_MSG_RECEIVE       // 群管理员主动在机器人资料页操作开启通知
+  - GROUP_BOT_RECV_SCOPE_CHANGE // 机器人接收消息范围变更
 
 INTERACTION (1 << 26)
   - INTERACTION_CREATE     // 互动事件创建时
@@ -543,8 +542,7 @@ PUBLIC_GUILD_MESSAGES (1 << 30) // 消息事件，此为公域的消息事件
 60  
 61  
 62  
-63  
-64
+63
 
 #### [#](#举例) 举例
 

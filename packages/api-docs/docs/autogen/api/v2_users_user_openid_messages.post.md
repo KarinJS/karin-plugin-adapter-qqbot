@@ -43,6 +43,7 @@
 |is\_wakeup|boolean|否|指明发送消息为互动召回消息，与 msg\_id，event\_id 互斥使用|
 |card|[MessageCard](#schema-messagecard)|否|msg\_type=8时必须填写|
 |input\_notify|[InputNotify](#schema-inputnotify)|否|输入中状态，msg\_type=6时使用|
+|suggest\_prompt|\[\][SuggestPrompt](#schema-suggestprompt)|否|自动建议结构 可使用消息类型：文本，md 一个消息最多3个自动建议，每条建议最多为20个汉字，不能为空。|
 
 **MessageMarkdown**
 
@@ -144,6 +145,12 @@
 |---|---|---|---|
 |input\_type|integer|否|填1|
 |input\_second|integer|否|状态持续时间，最长60s|
+
+**SuggestPrompt**
+
+|名称|类型|必填|描述|
+|---|---|---|---|
+|text|string|否|建议文本，点击后直接作为用户消息发送|
 
 ### [#](#请求示例) 请求示例
 
@@ -282,6 +289,62 @@ POST /v2/users/A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4/messages
 13  
 14  
 15
+
+**文本消息带自动建议**
+
+```text
+{
+  "msg_type": 0,
+  "content": "suggest_prompt 示例：这条消息带 3 条自动建议",
+  "suggest_prompt": [
+    { "text": "今天适合做点什么？" },
+    { "text": "讲个冷笑话" },
+    { "text": "推荐一部电影" }
+  ]
+}
+
+```
+
+1  
+2  
+3  
+4  
+5  
+6  
+7  
+8  
+9  
+10
+
+**Markdown消息带自动建议**
+
+```text
+{
+  "msg_type": 2,
+  "markdown": {
+    "content": "## suggest_prompt 示例\n\n这是一条 **Markdown** 消息，下面三条建议来自 `suggest_prompt`。"
+  },
+  "suggest_prompt": [
+    { "text": "把这段总结成三点" },
+    { "text": "换一种更正式的语气" },
+    { "text": "再补充一个例子" }
+  ]
+}
+
+```
+
+1  
+2  
+3  
+4  
+5  
+6  
+7  
+8  
+9  
+10  
+11  
+12
 
 ## [#](#响应) 响应
 

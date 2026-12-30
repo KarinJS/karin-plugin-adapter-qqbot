@@ -66,7 +66,7 @@ application/json
 
 1
 
-← [删除日程](/wiki/develop/api-v2/server-inter/channel/content/schedule/delete_schedule.html) [机器人上麦](/wiki/develop/api-v2/server-inter/channel/content/audio/put_mic.html) →
+← [删除日程【已下线】](/wiki/develop/api-v2/server-inter/channel/content/schedule/delete_schedule.html) [机器人上麦](/wiki/develop/api-v2/server-inter/channel/content/audio/put_mic.html) →
 
 手机QQ扫码
 ![开发者社区](https://guild-1251316161.cos.ap-guangzhou.myqcloud.com/miniapp/icons/qq_guild_developer_doc.png)

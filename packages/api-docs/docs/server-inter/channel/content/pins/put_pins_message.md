@@ -58,7 +58,7 @@ PUT /channels/123456/pins/112233
 4  
 5
 
-← [删除频道公告](/wiki/develop/api-v2/server-inter/channel/content/announces/delete_guild_announces.html) [删除精华消息](/wiki/develop/api-v2/server-inter/channel/content/pins/delete_pins_message.html) →
+← [删除频道公告【已下线】](/wiki/develop/api-v2/server-inter/channel/content/announces/delete_guild_announces.html) [删除精华消息](/wiki/develop/api-v2/server-inter/channel/content/pins/delete_pins_message.html) →
 
 手机QQ扫码
 ![开发者社区](https://guild-1251316161.cos.ap-guangzhou.myqcloud.com/miniapp/icons/qq_guild_developer_doc.png)

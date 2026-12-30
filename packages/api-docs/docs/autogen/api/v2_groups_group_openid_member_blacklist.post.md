@@ -95,7 +95,7 @@ POST /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/member_blacklist
 
 |错误码|描述|排查建议|
 |---|---|---|
-|11253|应用无接口访问权限|该接口仅白名单机器人可用，请联系平台运营申请权限|
+|11253|应用无接口访问权限||
 
 ← [群黑名单查询](/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_member_blacklist.get.html) [机器人加入群聊](/wiki/develop/api-v2/autogen/event/group_add_robot.html) →
 

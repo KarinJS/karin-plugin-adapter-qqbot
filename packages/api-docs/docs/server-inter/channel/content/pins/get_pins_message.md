@@ -46,7 +46,7 @@ application/json
 4  
 5
 
-← [删除精华消息](/wiki/develop/api-v2/server-inter/channel/content/pins/delete_pins_message.html) [获取频道日程列表](/wiki/develop/api-v2/server-inter/channel/content/schedule/get_schedules.html) →
+← [删除精华消息](/wiki/develop/api-v2/server-inter/channel/content/pins/delete_pins_message.html) [获取频道日程列表【已下线】](/wiki/develop/api-v2/server-inter/channel/content/schedule/get_schedules.html) →
 
 手机QQ扫码
 ![开发者社区](https://guild-1251316161.cos.ap-guangzhou.myqcloud.com/miniapp/icons/qq_guild_developer_doc.png)

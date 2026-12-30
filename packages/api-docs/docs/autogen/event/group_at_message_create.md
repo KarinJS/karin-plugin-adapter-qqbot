@@ -15,7 +15,7 @@
 |---|---|---|
 |id|string|消息 ID，可用于被动回复和撤回|
 |author|[GroupUser](#schema-groupuser)|发送者（member\_openid 有值）|
-|content|string|消息文本内容（已去除@机器人的前缀）|
+|content|string|消息文本内容（已去除@机器人的前缀；message\_type=104 时为戳一戳文案）|
 |group\_openid|string|群 OpenID|
 |timestamp|string|消息发送时间，RFC3339 格式|
 |message\_type|integer|消息内容类型（同 C2C\_MESSAGE\_CREATE）|
@@ -25,6 +25,7 @@
 |ark\_data|[ARKData](#schema-arkdata)|结构化卡片消息数据|
 |msg\_elements|\[\][MsgElement](#schema-msgelement)|消息元素列表|
 |union\_group\_openid|string|跨应用关联群openid，当绑定了3方应用时有效|
+|nudge|[Nudge](#schema-nudge)|戳一戳信息。仅 message\_type=104 时返回|
 
 **GroupUser**
 
@@ -91,6 +92,26 @@
 |attachments|\[\][MessageAttachment](#schema-messageattachment)|该元素携带的附件|
 |ark\_data|[ARKData](#schema-arkdata)|结构化卡片消息数据（message\_type=3 时有值）|
 |msg\_elements|\[\][MsgElement](#schema-msgelement)|嵌套消息元素列表（递归结构）|
+
+**Nudge**
+
+|名称|类型|描述|
+|---|---|---|
+|from|[GroupNudgeUser](#schema-groupnudgeuser)|戳一戳发起者|
+|to|[GroupNudgeUser](#schema-groupnudgeuser)|戳一戳接收者|
+|action|string|动作文案。当前默认是 「戳一戳」。|
+
+**GroupNudgeUser**
+
+|名称|类型|描述|
+|---|---|---|
+|id|string|用户 OpenID，群聊等于 member\_openid|
+|username|string|用户名称|
+|member\_openid|string|群成员 OpenID|
+|member\_nickname|string|群昵称；未设置群昵称时回落为用户名称|
+|union\_openid|string|用户统一 OpenID|
+|bot|boolean|是否机器人|
+|is\_you|boolean|是否当前机器人自己|
 
 ### [#](#事件示例) 事件示例
 
@@ -269,6 +290,80 @@
 25  
 26  
 27
+
+**示例4：戳一戳**
+
+```text
+{
+  "id": "ROBOT1.0_xxxxxxxx",
+  "content": "小华戳了戳你",
+  "timestamp": "2026-12-24T21:53:39+08:00",
+  "author": {
+    "id": "MEMBER_OPENID",
+    "username": "小华",
+    "member_openid": "MEMBER_OPENID",
+    "member_nickname": "小华",
+    "union_openid": "USER_UNION_OPENID"
+  },
+  "group_openid": "GROUP_OPENID",
+  "message_type": 104,
+  "nudge": {
+    "from": {
+      "id": "MEMBER_OPENID",
+      "username": "小华",
+      "member_openid": "MEMBER_OPENID",
+      "member_nickname": "小华",
+      "union_openid": "USER_UNION_OPENID"
+    },
+    "to": {
+      "id": "BOT_MEMBER_OPENID",
+      "username": "机器人123",
+      "bot": true,
+      "member_openid": "BOT_MEMBER_OPENID",
+      "is_you": true,
+      "member_nickname": "机器人123",
+      "union_openid": "BOT_UNION_OPENID"
+    },
+    "action": "戳一戳"
+  },
+  "union_group_openid": "GROUP_UNION_OPENID"
+}
+```
+
+1  
+2  
+3  
+4  
+5  
+6  
+7  
+8  
+9  
+10  
+11  
+12  
+13  
+14  
+15  
+16  
+17  
+18  
+19  
+20  
+21  
+22  
+23  
+24  
+25  
+26  
+27  
+28  
+29  
+30  
+31  
+32  
+33  
+34
 
 ← [群消息（全量模式）](/wiki/develop/api-v2/autogen/event/group_message_create.html) [发送子频道消息](/wiki/develop/api-v2/server-inter/channel/message/send.html) →
 

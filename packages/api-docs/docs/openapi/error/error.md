@@ -50,7 +50,7 @@
 |11282|ErrorCheckAdminNotPass 检查是否是管理员未通过，该接口需要管理员权限，但是用户在添加机器人的时候并未授予该权限，属于逻辑错误，可以提示用户进行授权|
 |11251|ErrorWrongAppid 参数中的 appid 错误，开发者填的 token 错误，appid 无法识别|
 |11252|ErrorCheckAppPrivilegeFailed 检查应用权限失败，系统错误，一般重试一次会好，最多只能重试一次|
-|11253|ErrorCheckAppPrivilegeNotPass 检查应用权限不通过，该机器人应用未获得调用该接口的权限，需要向平台申请|
+|11253|ErrorCheckAppPrivilegeNotPass 应用无接口访问权限|
 |11254|ErrorInterfaceForbidden 应用接口被封禁，该机器人虽然获得了该接口权限，但是被封禁了。|
 |11261|ErrorWrongAppid 参数中缺少 appid，同 11251|
 |11262|ErrorCheckRobot 当前接口不支持使用机器人 Bot Token 调用|

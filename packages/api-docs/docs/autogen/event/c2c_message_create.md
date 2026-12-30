@@ -2,7 +2,7 @@
 
 用户给机器人发送单聊消息时触发。 为确保消息可达，相同 msg\_id 可能重复推送，开发者需结合 msg\_seq 做去重。
 
-为确保消息可达，相同 msg\_id 可能重复推送，需结合 message\_scene.ext 中的 msg\_idx 做去重。message\_type 决定消息结构：0=纯文本，3=ARK卡片（ark\_data 有值），103=引用消息（msg\_elements 有值，message\_scene.ext 含 ref\_msg\_idx）。
+为确保消息可达，相同 msg\_id 可能重复推送，需结合 message\_scene.ext 中的 msg\_idx 做去重。message\_type 决定消息结构：0=纯文本，3=ARK卡片（ark\_data 有值），103=引用消息（msg\_elements 有值，message\_scene.ext 含 ref\_msg\_idx），104=戳一戳（nudge 有值）。
 
 ## [#](#事件) 事件
 
@@ -17,13 +17,14 @@
 |---|---|---|
 |id|string|消息 ID，可用于被动回复和撤回|
 |author|[C2CUser](#schema-c2cuser)|发送者（user\_openid 有值）|
-|content|string|消息文本内容|
+|content|string|消息文本内容（message\_type=104 时为戳一戳文案）|
 |timestamp|string|消息发送时间，RFC3339 格式|
-|message\_type|integer|消息内容类型: 0=普通文本, 3=结构化卡片, 101=并行消息, 102=聊天记录, 103=引用消息|
+|message\_type|integer|消息内容类型: 0=普通文本, 3=结构化卡片, 101=并行消息, 102=聊天记录, 103=引用消息, 104=戳一戳|
 |message\_scene|[MessageScene](#schema-messagescene)|消息场景上下文（含消息索引、鉴权令牌等）|
 |attachments|\[\][MessageAttachment](#schema-messageattachment)|消息附件（图片、文件、语音等）|
 |ark\_data|[ARKData](#schema-arkdata)|结构化卡片消息数据（message\_type=3 时有值）|
 |msg\_elements|\[\][MsgElement](#schema-msgelement)|消息元素列表（message\_type=103 引用消息时包含被引用内容）|
+|nudge|[Nudge](#schema-nudge)|戳一戳信息。仅 message\_type=104 时返回|
 
 **C2CUser**
 
@@ -75,6 +76,23 @@
 |attachments|\[\][MessageAttachment](#schema-messageattachment)|该元素携带的附件|
 |ark\_data|[ARKData](#schema-arkdata)|结构化卡片消息数据（message\_type=3 时有值）|
 |msg\_elements|\[\][MsgElement](#schema-msgelement)|嵌套消息元素列表（递归结构）|
+
+**Nudge**
+
+|名称|类型|描述|
+|---|---|---|
+|from|[C2CNudgeUser](#schema-c2cnudgeuser)|戳一戳发起者|
+|to|[C2CNudgeUser](#schema-c2cnudgeuser)|戳一戳接收者|
+|action|string|动作文案。当前默认是 「戳一戳」。|
+
+**C2CNudgeUser**
+
+|名称|类型|描述|
+|---|---|---|
+|id|string|用户 OpenID，等于 user\_openid|
+|username|string|用户名称|
+|user\_openid|string|用户 OpenID|
+|union\_openid|string|用户统一 OpenID|
 
 ### [#](#事件示例) 事件示例
 
@@ -221,6 +239,66 @@
     ]
   },
   "timestamp": "2026-07-21T10:02:00+08:00"
+}
+```
+
+1  
+2  
+3  
+4  
+5  
+6  
+7  
+8  
+9  
+10  
+11  
+12  
+13  
+14  
+15  
+16  
+17  
+18  
+19  
+20  
+21  
+22  
+23  
+24  
+25  
+26  
+27
+
+**示例4：戳一戳**
+
+```text
+{
+  "id": "ROBOT1.0_xxxxxxxx",
+  "content": "小华戳了戳你",
+  "timestamp": "2026-12-24T21:50:16+08:00",
+  "author": {
+    "id": "USER_OPENID",
+    "username": "小华",
+    "user_openid": "USER_OPENID",
+    "union_openid": "USER_UNION_OPENID"
+  },
+  "message_type": 104,
+  "nudge": {
+    "from": {
+      "id": "USER_OPENID",
+      "username": "小华",
+      "user_openid": "USER_OPENID",
+      "union_openid": "USER_UNION_OPENID"
+    },
+    "to": {
+      "id": "BOT_OPENID",
+      "username": "机器人123",
+      "user_openid": "BOT_OPENID",
+      "union_openid": "BOT_UNION_OPENID"
+    },
+    "action": "戳一戳"
+  }
 }
 ```
 

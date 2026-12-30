@@ -74,7 +74,7 @@ application/json
 2  
 3
 
-← [频道指定成员禁言](/wiki/develop/api-v2/server-inter/channel/speak/patch_guild_member_mute.html) [创建频道公告](/wiki/develop/api-v2/server-inter/channel/content/announces/post_guild_announces.html) →
+← [频道指定成员禁言](/wiki/develop/api-v2/server-inter/channel/speak/patch_guild_member_mute.html) [创建频道公告【已下线】](/wiki/develop/api-v2/server-inter/channel/content/announces/post_guild_announces.html) →
 
 手机QQ扫码
 ![开发者社区](https://guild-1251316161.cos.ap-guangzhou.myqcloud.com/miniapp/icons/qq_guild_developer_doc.png)

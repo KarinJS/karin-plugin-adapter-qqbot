@@ -123,7 +123,7 @@ GET /v2/groups/3E5D8A1F7B2C9E4D6A0F1B3C5D7E9F2A/announces?cursor=&limit=10
 
 |错误码|描述|排查建议|
 |---|---|---|
-|11253|应用无接口访问权限|该接口仅白名单机器人可用，请联系平台运营申请权限|
+|40011028|请求的资源不存在(用户/群已注销)||
 
 ← [获取群基本信息](/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_info.get.html) [获取机器人群内状态](/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_bot_state.get.html) →
 

@@ -1,6 +1,8 @@
-# [#](#群聊消息接收关闭) 群聊消息接收关闭
+# [#](#群聊消息接收关闭【已下线】) 群聊消息接收关闭【已下线】
 
 群管理员在机器人资料页操作关闭通知时触发。
+
+> 该事件已下线，已合并至 [机器人接收消息范围变更](/wiki/develop/api-v2/autogen/event/group_bot_recv_scope_change.html)（`GROUP_BOT_RECV_SCOPE_CHANGE`）事件。
 
 ## [#](#事件) 事件
 
@@ -35,7 +37,7 @@
 4  
 5
 
-← [群聊消息接收开启](/wiki/develop/api-v2/autogen/event/group_msg_receive.html) [群成员加入](/wiki/develop/api-v2/autogen/event/group_member_add.html) →
+← [群聊消息接收开启【已下线】](/wiki/develop/api-v2/autogen/event/group_msg_receive.html) [群成员加入](/wiki/develop/api-v2/autogen/event/group_member_add.html) →
 
 手机QQ扫码
 ![开发者社区](https://guild-1251316161.cos.ap-guangzhou.myqcloud.com/miniapp/icons/qq_guild_developer_doc.png)

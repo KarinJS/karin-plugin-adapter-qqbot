@@ -1,4 +1,8 @@
-# [#](#创建频道公告) 创建频道公告
+# [#](#创建频道公告【已下线】) 创建频道公告【已下线】
+
+注意
+
+该接口已下线，以下接口说明仅作历史资料保留，不再适用于当前的接入与调用。
 
 ## [#](#接口) 接口
 
@@ -140,7 +144,7 @@ application/json
 12  
 13
 
-← [频道批量成员禁言](/wiki/develop/api-v2/server-inter/channel/speak/patch_guild_mute_multi_member.html) [删除频道公告](/wiki/develop/api-v2/server-inter/channel/content/announces/delete_guild_announces.html) →
+← [频道批量成员禁言](/wiki/develop/api-v2/server-inter/channel/speak/patch_guild_mute_multi_member.html) [删除频道公告【已下线】](/wiki/develop/api-v2/server-inter/channel/content/announces/delete_guild_announces.html) →
 
 手机QQ扫码
 ![开发者社区](https://guild-1251316161.cos.ap-guangzhou.myqcloud.com/miniapp/icons/qq_guild_developer_doc.png)
